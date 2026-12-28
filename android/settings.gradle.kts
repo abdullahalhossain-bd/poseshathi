@@ -24,3 +24,15 @@ plugins {
 }
 
 include(":app")
+
+// posesathi
+include(":contract")
+project(":contract").projectDir = file("../native/contract")
+include(":coach")
+project(":coach").projectDir = file("../native/coach")
+include(":pipeline")
+project(":pipeline").projectDir = file("../native/pipeline")
+include(":vision")
+project(":vision").projectDir = file("../native/vision")
+include(":camera")
+project(":camera").projectDir = file("../native/camera")

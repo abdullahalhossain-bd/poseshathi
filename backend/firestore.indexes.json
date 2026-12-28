@@ -1,0 +1,14 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "poses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "visibility", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "tags", "arrayConfig": "CONTAINS" }
+      ]
+    }
+  ],
+  "fieldOverrides": [ { "collectionGroup": "poses", "fieldPath": "landmarks", "indexes": [] } ]
+}

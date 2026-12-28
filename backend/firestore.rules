@@ -1,0 +1,8 @@
+rules_version = '2';
+// V1: there is no public community, so the database is completely closed.
+// V2: replace this file with firestore.community.rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} { allow read, write: if false; }
+  }
+}

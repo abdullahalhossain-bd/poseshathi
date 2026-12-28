@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.poseshathi"
+    namespace = "com.posesathi.posesathi"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.poseshathi"
+        applicationId = "com.posesathi.posesathi"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -46,4 +46,19 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// posesathi
+android {
+    compileSdk = 36
+    defaultConfig { minSdk = 24 }
+    androidResources { noCompress += "task" }
+}
+
+dependencies {
+    implementation(project(":contract"))
+    implementation(project(":coach"))
+    implementation(project(":pipeline"))
+    implementation(project(":vision"))
+    implementation(project(":camera"))
 }

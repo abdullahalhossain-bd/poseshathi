@@ -1,0 +1,24 @@
+name: app
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter create --platforms=android --org com.posesathi --project-name posesathi .
+      - run: python3 tools/setup_android.py
+      - run: ./fetch_model.sh
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/engine_test.dart
+      - run: flutter test --update-goldens test/camera_test.dart
+      - run: flutter build apk --debug
+      - run: cd android && ./gradlew :coach:test :pipeline:test :vision:testDebugUnitTest :camera:testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        with: { name: posesathi-debug-apk, path: build/app/outputs/flutter-apk/app-debug.apk }

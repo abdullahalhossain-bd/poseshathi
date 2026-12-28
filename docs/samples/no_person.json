@@ -1,0 +1,11 @@
+{
+ "synthetic": true,
+ "image": "no_person",
+ "imageWidth": 720,
+ "imageHeight": 1280,
+ "timestampMs": 1000,
+ "detected": false,
+ "landmarks": [],
+ "processingTimeMs": null,
+ "error": null
+}

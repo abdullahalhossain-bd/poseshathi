@@ -1,0 +1,73 @@
+rules_version = '2';
+// NOT deployed in V1.
+// poses/{id}: id, ownerId, visibility(private|public), status(pending|approved|rejected),
+//             tags(<=10 strings, 1..30 chars), people(1..6), landmarks(people*33), version(int, +1 per edit)
+// reports/{poseId_uid}: poseId, reason(1..500), reporterId
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.get('admin', false) == true; }
+    function mine(d) { return signedIn() && d.ownerId == request.auth.uid; }
+    function published(d) { return d.visibility == 'public' && d.status == 'approved'; }
+
+    function validTag(t, i) {
+      return t.size() <= i || (t[i] is string && t[i].size() > 0 && t[i].size() <= 30);
+    }
+    function validTags(t) {
+      return t is list && t.size() <= 10
+        && validTag(t, 0) && validTag(t, 1) && validTag(t, 2) && validTag(t, 3) && validTag(t, 4)
+        && validTag(t, 5) && validTag(t, 6) && validTag(t, 7) && validTag(t, 8) && validTag(t, 9);
+    }
+    function validPose(d, poseId) {
+      let fields = ['id', 'ownerId', 'visibility', 'status', 'tags', 'people', 'landmarks', 'version'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.id == poseId
+        && d.ownerId is string
+        && d.visibility in ['private', 'public']
+        && d.status in ['pending', 'approved', 'rejected']
+        && validTags(d.tags)
+        && d.people is int && d.people >= 1 && d.people <= 6
+        && d.landmarks is list && d.landmarks.size() == d.people * 33
+        && d.version is int;
+    }
+
+    match /poses/{poseId} {
+      allow get: if isAdmin() || mine(resource.data) || published(resource.data);
+      allow list: if isAdmin() || mine(resource.data)
+        || (published(resource.data) && request.query.limit <= 50);
+
+      allow create: if mine(request.resource.data)
+        && validPose(request.resource.data, poseId)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.version == 1;
+
+      // Every owner edit goes back to review.
+      allow update: if mine(resource.data) && mine(request.resource.data)
+        && validPose(request.resource.data, poseId)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.version == resource.data.version + 1;
+
+      // Moderators change the status and nothing else.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['pending', 'approved', 'rejected'];
+
+      allow delete: if isAdmin() || mine(resource.data);
+    }
+
+    match /reports/{reportId} {
+      // One report per user per published pose.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['poseId', 'reason', 'reporterId'])
+        && request.resource.data.keys().hasOnly(['poseId', 'reason', 'reporterId'])
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.poseId is string
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 500
+        && reportId == request.resource.data.poseId + '_' + request.auth.uid
+        && published(get(/databases/$(database)/documents/poses/$(request.resource.data.poseId)).data);
+      allow read, delete: if isAdmin();
+    }
+  }
+}
