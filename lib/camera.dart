@@ -140,13 +140,13 @@ class _CameraState extends State<CameraScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('ক্যামেরা ও পোজ সেটিংস', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
-            Text('এক্সপোজার  ${exposure.toStringAsFixed(1)} EV'),
-            Slider(min: -2, max: 2, divisions: 8, value: exposure,
+            Text('এক্সপোজার ধাপ  ${exposure.round()}'),
+            Slider(min: -4, max: 4, divisions: 8, value: exposure,
               onChanged: (v) async {
                 updateSheet(() => exposure = v);
                 setState(() {});
                 try {
-                  await engine.setExposure((v * 2).round());
+                  await engine.setExposure(v.round());
                   await Store.p.setDouble('cameraExposure', v);
                 } catch (e) { _fail(e); }
               }),
