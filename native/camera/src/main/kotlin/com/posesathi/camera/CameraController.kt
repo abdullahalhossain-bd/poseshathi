@@ -34,6 +34,8 @@ interface ExtendedCameraController : CameraController {
 
     /** Turns the photo flash on or off. Returns whether it is now on; false if the lens has none. */
     fun setFlash(on: Boolean): Boolean
+    /** Enables continuous torch illumination, independently of still-photo flash. */
+    fun setTorch(on: Boolean): Boolean
 
     var statusListener: ((CameraStatus) -> Unit)?
     var metricsListener: ((FrameMetrics) -> Unit)?
