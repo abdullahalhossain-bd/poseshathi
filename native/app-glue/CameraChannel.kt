@@ -51,6 +51,7 @@ class CameraChannel(
                 camera.setFlash(false)
                 camera.bind(owner, view)
                 camera.awaitReady()
+                camera.setTorch(false)
                 result.success(null)
             }
             "stop" -> reply(result) { camera.stop(); result.success(null) }
@@ -73,6 +74,9 @@ class CameraChannel(
             }
             "camera.flash" -> reply(result) {
                 result.success(camera.setFlash(requireNotNull(call.argument<Boolean>("on")) { "on required" }))
+            }
+            "camera.torch" -> reply(result) {
+                result.success(camera.setTorch(requireNotNull(call.argument<Boolean>("on")) { "on required" }))
             }
             "camera.setExposure" -> reply(result) {
                 camera.setExposureCompensation(requireNotNull(call.argument<Int>("value")) { "value required" })

@@ -1,8 +1,11 @@
 package com.posesathi.app
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.StatFs
+import java.io.File
 import com.posesathi.camera.CameraXController
 import com.posesathi.camera.bridge.CameraChannel
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -26,6 +29,20 @@ class MainActivity : FlutterFragmentActivity() {
         engineChannel = PoseEngineChannel(this, messenger, camera, cameras)
         MethodChannel(messenger, "posesathi/permissions").setMethodCallHandler { call, result ->
             if (call.method == "request") requestCamera(result) else result.notImplemented()
+        }
+        MethodChannel(messenger, "posesathi/models").setMethodCallHandler { call, result ->
+            if (call.method != "storageInfo") return@setMethodCallHandler result.notImplemented()
+            val stat = StatFs(filesDir.absolutePath)
+            val memory = ActivityManager.MemoryInfo()
+            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+            val modelDirectory = File(filesDir, "posesathi/models")
+            result.success(
+                mapOf(
+                    "availableBytes" to stat.availableBytes,
+                    "totalRamBytes" to memory.totalMem,
+                    "modelDirectory" to modelDirectory.absolutePath,
+                ),
+            )
         }
     }
 
