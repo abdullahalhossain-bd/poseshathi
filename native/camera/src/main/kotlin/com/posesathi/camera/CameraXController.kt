@@ -51,6 +51,7 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
     private var exposure = 0
     private var zoom = 1f
     private var flash = false
+    private var torch = false
     private var owner: LifecycleOwner? = null
     private var view: PreviewView? = null
     private var provider: ProcessCameraProvider? = null
@@ -211,6 +212,14 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
         return flash
     }
 
+    override fun setTorch(on: Boolean): Boolean {
+        checkMain()
+        val bound = camera ?: return false
+        torch = on && bound.cameraInfo.hasFlashUnit()
+        watch(bound.cameraControl.enableTorch(torch), "Torch")
+        return torch
+    }
+
     override fun focusAt(x: Float, y: Float) {
         checkMain()
         val bound = camera ?: return
@@ -244,6 +253,7 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
         this.lens = lens
         zoom = 1f
         flash = false
+        torch = false
         val o = owner ?: return
         val v = view ?: return
         bind(o, v)
