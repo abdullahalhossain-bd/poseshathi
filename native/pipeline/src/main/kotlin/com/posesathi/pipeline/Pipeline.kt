@@ -19,6 +19,9 @@ fun encourage(hint: String, score: Float?): String = when {
     else -> "প্রায় হয়ে গেছে! $hint"
 }
 
+/** The arm limbs only, for a waist-up shot. */
+fun PoseDefinition.upperBody() = PoseDefinition(id, limbs.filter { it.to <= 16 })
+
 object PoseCatalog {
     private val limbNames = mapOf(
         (11 to 13) to "left_upper_arm", (12 to 14) to "right_upper_arm",
@@ -83,13 +86,14 @@ class PosePipeline(
     selfie: Boolean = false,
     guideOnly: Boolean = false,
     autoCapture: Boolean = true,
+    halfBody: Boolean = false,
 ) {
     private var aspect = 0.75f
     private val session = CoachSession(
         AnglePoseMatcher { aspect }, target,
         // Switched off, the hold never becomes long enough to capture.
         CoachStateMachine(coachConfig(strictness).let { if (autoCapture) it else it.copy(holdMs = Long.MAX_VALUE) }),
-        PhotoCoach(selfie = selfie), guideOnly, autoMoment = autoCapture)
+        PhotoCoach(selfie = selfie, halfBody = halfBody), guideOnly, autoMoment = autoCapture)
     private var plain: String? = null
     private var shown = ""
 

@@ -45,7 +45,10 @@ data class PhotoThresholds(
 )
 
 /** One instruction at a time: light, then framing, then left/right centring, then pose. */
-class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val selfie: Boolean = false) {
+class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val selfie: Boolean = false,
+    /** A waist-up shot was asked for, so feet in the picture mean the phone is too far. */
+    private val halfBody: Boolean = false,
+) {
     /** [feet] lists the ankle landmarks the pose needs; empty for upper-body poses. */
     fun advise(
         conditions: FrameConditions, landmarks: List<Landmark>, feet: List<Int> = listOf(27, 28),
@@ -131,6 +134,7 @@ class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val
         val ankles = listOf(landmarks[27], landmarks[28])
         // Hips seen but an ankle unseen or at the bottom edge: the feet are out of the picture.
         val hipsSeen = listOf(landmarks[23], landmarks[24]).all { it.visibility >= MIN_VISIBILITY }
+        if (halfBody && ankles.all { it.visibility >= MIN_VISIBILITY && it.y in 0f..1f }) return Hints.HALF_CLOSER
         if (hipsSeen && feet.any { landmarks[it].visibility < MIN_VISIBILITY || landmarks[it].y > 0.98f }) return Hints.FEET_CUT
         if (ankles.all { it.visibility >= MIN_VISIBILITY } && nose.visibility >= MIN_VISIBILITY &&
             ankles.maxOf { it.y } - nose.y < t.minBodyHeight

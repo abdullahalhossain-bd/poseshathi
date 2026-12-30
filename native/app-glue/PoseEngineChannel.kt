@@ -80,6 +80,8 @@ class PoseEngineChannel(
     private var guideOnly = false
     /** Off in settings: only the shutter button takes photos. */
     private var autoCapture = true
+    /** Waist-up shot: only the arms of the pose are matched. */
+    private var half = false
     private val smiles = SmileDetector(app)
     private var sink: EventChannel.EventSink? = null
     private var burst: Deferred<List<String>>? = null
@@ -111,6 +113,7 @@ class PoseEngineChannel(
                 confidence = call.argument<Boolean>("confidence") ?: true
                 guideOnly = call.argument<Boolean>("guideOnly") ?: false
                 autoCapture = call.argument<Boolean>("autoCapture") ?: true
+                half = call.argument<Boolean>("half") ?: false
                 // Each camera screen says which lens it starts on: front for a selfie, else back.
                 front = call.argument<String>("lens") == "front"
                 camera.switchLens(if (front) com.posesathi.camera.Lens.FRONT else com.posesathi.camera.Lens.BACK)
@@ -135,8 +138,9 @@ class PoseEngineChannel(
     /** The front preview is mirrored but analysed frames are not, so the target is flipped. */
     private fun newPipeline() {
         resetSession()
-        val pose = custom?.let(PoseCatalog::custom) ?: PoseCatalog.byId(poseId)
-        pipeline = PosePipeline(if (front) pose.mirrored() else pose, strictness, confidence, selfie = front, guideOnly = guideOnly, autoCapture = autoCapture)
+        val whole = custom?.let(PoseCatalog::custom) ?: PoseCatalog.byId(poseId)
+        val pose = if (half) whole.upperBody() else whole
+        pipeline = PosePipeline(if (front) pose.mirrored() else pose, strictness, confidence, selfie = front, guideOnly = guideOnly, autoCapture = autoCapture, halfBody = half)
     }
 
     private fun startVision() {

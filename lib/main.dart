@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'advisor.dart';
 import 'camera.dart';
 import 'core.dart';
 import 'suggest.dart';
@@ -60,14 +61,23 @@ class Picker extends StatelessWidget {
   const Picker({super.key, this.selfie = false});
   final bool selfie;
   @override
-  Widget build(BuildContext context) => DefaultTabController(length: 4, child: Scaffold(
+  Widget build(BuildContext context) => DefaultTabController(length: 5, child: Scaffold(
     appBar: AppBar(title: const Text('পোজ বাছুন'),
-      bottom: TabBar(tabs: [for (final t in ['সব', ...tags]) Tab(text: t)])),
+      actions: [
+        if (Store.flag('suggest', true)) TextButton(
+            onPressed: () => open(context, AdvisorScreen(selfie: selfie)),
+            child: const Text('✨ কোনটা মানাবে?')),
+      ],
+      bottom: TabBar(tabs: [for (final t in ['সব', 'আমার', ...tags]) Tab(text: t)])),
     body: TabBarView(children: [
-      for (final t in ['সব', ...tags])
+      for (final t in ['সব', 'আমার', ...tags])
         GridView.count(crossAxisCount: 3, childAspectRatio: 3 / 4, padding: const EdgeInsets.all(16),
           children: [
-            for (final p in poses.where((p) => t == 'সব' || p.tag == t))
+            // নিজের ছবি থেকে বানানো পোজগুলো সবার আগে।
+            for (final p in [
+              if (t == 'সব' || t == 'আমার') ...Store.list('customPoses').map(Pose.custom),
+              ...poses.where((p) => t == 'সব' || p.tag == t),
+            ])
               Card(child: InkWell(
                 onTap: () => open(context, CameraScreen(p, selfie: selfie)),
                 child: Column(children: [
@@ -208,7 +218,7 @@ class _SettingsState extends State<Settings> {
   @override
   Widget build(BuildContext context) => ListView(children: [
     toggle('autoCapture', 'ভালো মুহূর্তে নিজে ছবি তুলবে', true),
-    toggle('suggest', 'পোস্টের জন্য সেরা ছবির পরামর্শ', true),
+    toggle('suggest', 'পোজ আর সেরা ছবির পরামর্শ', true),
     toggle('voice', 'ভয়েস কোচিং', true),
     toggle('silent', 'নিঃশব্দ মোড'),
     toggle('confidence', 'আত্মবিশ্বাস মোড', true),

@@ -20,7 +20,10 @@ final theme = ThemeData(
 );
 
 class Pose {
-  Pose(this.id, this.asset, this.tag, {this.data});
+  Pose(this.id, this.asset, this.tag, {this.data, this.half = false});
+  /// কোমর পর্যন্ত: শুধু হাতের ভঙ্গি মেলানো হয়।
+  final bool half;
+  Pose get asHalf => Pose(id, asset, tag, half: true);
   final Map<String, dynamic>? data; // নিজের ছবি থেকে বানানো পোজ
   factory Pose.custom(String json) {
     final d = jsonDecode(json) as Map<String, dynamic>;
@@ -30,6 +33,7 @@ class Pose {
   bool get guideOnly => data != null && (data!['limbs'] as List).isEmpty;
   Map<String, Object> get startArgs => {
     'poseId': id,
+    'half': half,
     'guideOnly': guideOnly,
     if (data != null) 'limbs': data!['limbs'] as Object,
     'strictness': Store.p.getDouble('strictness') ?? .5,
@@ -42,7 +46,7 @@ class Pose {
   /// রেফারেন্স ছবির মাপ, কোমরের মাঝখান আর কাঁধ থেকে কোমরের দূরত্ব।
   ({Size size, Offset hips, double torso})? get reference {
     // অ্যাপের SVG গুলোর viewBox 200x440, কাঁধ y=105, কোমর y=232।
-    if (data == null) return (size: const Size(200, 440), hips: const Offset(100, 232), torso: 127.0);
+    if (data == null) return (size: Size(200, half ? 250 : 440), hips: const Offset(100, 232), torso: 127.0);
     final points = data!['points'] as List;
     if ([11, 12, 23, 24].any((i) => points[i] == null)) return null;
     final size = Size(((data!['aspect'] as num) * 1000).toDouble(), 1000);
@@ -53,8 +57,13 @@ class Pose {
   }
 
   Widget figure({double opacity = 1}) => Opacity(opacity: opacity, child: data == null
-      ? SvgPicture.asset(asset, semanticsLabel: name)
+      ? (half ? _upper() : SvgPicture.asset(asset, semanticsLabel: name))
       : Center(child: AspectRatio(aspectRatio: (data!['aspect'] as num).toDouble(), child: _custom())));
+
+  /// পুরো পোজের ওপরের অংশটুকু।
+  Widget _upper() => Center(child: AspectRatio(aspectRatio: 200 / 250, child: FittedBox(
+      fit: BoxFit.cover, alignment: Alignment.topCenter, clipBehavior: Clip.hardEdge,
+      child: SizedBox(width: 200, height: 440, child: SvgPicture.asset(asset, semanticsLabel: name)))));
 
   /// আসল ছবি থাকলে সেটাই, না থাকলে (আগে সেভ করা পোজ) পয়েন্টের রেখা।
   Widget _custom() {

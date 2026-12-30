@@ -11,6 +11,7 @@ object Hints {
     const val BACKLIGHT = MODEL + "পেছনে আলো বেশি, একটু ঘুরে দাঁড়ান"
     const val LEVEL_PHONE = CAMERA + "ফোনটা সোজা করে ধরুন"
     const val COME_CLOSER = CAMERA + "একটু কাছে যান"
+    const val HALF_CLOSER = CAMERA + "কাছে আসুন, কোমর পর্যন্ত রাখুন"
     const val STEP_BACK = CAMERA + "মাথা কাটা যাচ্ছে, একটু পিছিয়ে যান"
     const val FEET_CUT = CAMERA + "পা কাটা যাচ্ছে, একটু পিছিয়ে যান"
     const val HAND_CUT = CAMERA + "হাত ফ্রেমের বাইরে যাচ্ছে, একটু পিছিয়ে যান"
