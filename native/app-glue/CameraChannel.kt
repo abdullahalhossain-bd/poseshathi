@@ -74,6 +74,9 @@ class CameraChannel(
             "camera.flash" -> reply(result) {
                 result.success(camera.setFlash(requireNotNull(call.argument<Boolean>("on")) { "on required" }))
             }
+            "camera.torch" -> reply(result) {
+                result.success(camera.setTorch(requireNotNull(call.argument<Boolean>("on")) { "on required" }))
+            }
             "camera.setExposure" -> reply(result) {
                 camera.setExposureCompensation(requireNotNull(call.argument<Int>("value")) { "value required" })
                 result.success(null)
