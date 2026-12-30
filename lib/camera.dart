@@ -41,7 +41,6 @@ class _CameraState extends State<CameraScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCameraPreferences();
     _start();
   }
 
@@ -68,6 +67,8 @@ class _CameraState extends State<CameraScreen> {
 
   Future<void> _start() async {
     try {
+      await _loadCameraPreferences();
+      if (!mounted) return;
       final ok = await engine.requestPermission();
       if (!mounted) return;
       sub = engine.states.listen(_on, onError: _fail);
