@@ -57,6 +57,9 @@ class Engine {
   /// ফ্ল্যাশ চালু হলে true; ক্যামেরায় ফ্ল্যাশ না থাকলে false।
   Future<bool> setFlash(bool on) async =>
       await _method.invokeMethod<bool>('camera.flash', {'on': on}) ?? false;
+  /// Enables continuous torch illumination (not the still-photo flash).
+  Future<bool> setTorch(bool on) async =>
+      await _method.invokeMethod<bool>('camera.torch', {'on': on}) ?? false;
   /// Exposure compensation uses the camera's supported integer EV steps.
   Future<void> setExposure(int value) =>
       _method.invokeMethod('camera.setExposure', {'value': value});
