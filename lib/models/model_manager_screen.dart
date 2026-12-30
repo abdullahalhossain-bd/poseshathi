@@ -32,9 +32,16 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
       wifiOnly = await manager.wifiOnly();
       final transfers = await manager.restoreTransfers();
       for (final model in modelCatalog) {
-        installed[model.id] = await manager.inspect(model);
+        final currentModel = await manager.inspect(model);
+        installed[model.id] = currentModel;
         final transfer = transfers[model.id];
-        if (transfer != null) _watch(model, transfer);
+        if (transfer != null) {
+          if (currentModel?.valid == true) {
+            await manager.forgetTransfer(model);
+          } else {
+            _watch(model, transfer);
+          }
+        }
       }
     } catch (e) {
       errors['screen'] = 'মডেল ম্যানেজার চালু করা যায়নি: $e';
@@ -203,7 +210,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
   String _status(ModelCatalogEntry model, Transfer? transfer) {
     if (verifying.contains(model.id)) return 'ফাইল যাচাই হচ্ছে…';
     if (installed[model.id]?.valid == true) return 'ইনস্টল করা · v${model.version}';
-    if (installed[model.id] != null) return 'ফাইলের integrity যাচাই ব্যর্থ';
+    if (installed[model.id] != null) return 'আপডেট বা ফাইলের integrity যাচাই প্রয়োজন';
     if (transfer == null) return 'ডাউনলোডের জন্য প্রস্তুত';
     if (transfer.status == TaskStatus.running) return 'ডাউনলোড হচ্ছে';
     if (transfer.status == TaskStatus.paused) return 'বিরতি দেওয়া হয়েছে';
@@ -271,7 +278,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
             Wrap(
               spacing: 8,
               children: [
-                if (isActive && transfer != null) ...[
+                if (isActive) ...[
                   if (transfer.status == TaskStatus.running)
                     OutlinedButton.icon(
                       onPressed: () => transfer.pause(),
@@ -302,7 +309,7 @@ class _ModelManagerScreenState extends State<ModelManagerScreen> {
                   FilledButton.icon(
                     onPressed: verifying.contains(model.id) ? null : () => _download(model),
                     icon: const Icon(Icons.download),
-                    label: Text(installed[model.id] == null ? 'ডাউনলোড' : 'আবার ডাউনলোড'),
+                    label: Text(installed[model.id] == null ? 'ডাউনলোড' : 'আপডেট / পুনরায় ডাউনলোড'),
                   ),
                 ],
                 if (transfer != null &&
