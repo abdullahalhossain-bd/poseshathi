@@ -27,6 +27,9 @@ class _CameraState extends State<CameraScreen> {
   double zoom = 1;
   bool flash = false;
   bool grid = Store.flag('grid');
+  double ghostOpacity = .35;
+  double ghostScale = 1;
+  double exposure = 0;
   late String lens = widget.selfie ? 'front' : 'back';
   Map<String, Object> get startArgs => {
     ...widget.pose.startArgs,
@@ -37,7 +40,20 @@ class _CameraState extends State<CameraScreen> {
   @override
   void initState() {
     super.initState();
+    _loadCameraPreferences();
     _start();
+  }
+
+  Future<void> _loadCameraPreferences() async {
+    final opacity = Store.p.getDouble('ghostOpacity');
+    final scale = Store.p.getDouble('ghostScale');
+    final ev = Store.p.getDouble('cameraExposure');
+    if (!mounted) return;
+    setState(() {
+      ghostOpacity = (opacity ?? .35).clamp(.10, .90);
+      ghostScale = (scale ?? 1).clamp(.70, 1.30);
+      exposure = (ev ?? 0).clamp(-2, 2);
+    });
   }
 
   void _fail(Object e) {
@@ -98,6 +114,58 @@ class _CameraState extends State<CameraScreen> {
     await Store.p.setBool('grid', grid);
   }
 
+  Future<void> _focusAt(TapUpDetails details, Size size) async {
+    if (size.width <= 0 || size.height <= 0) return;
+    try {
+      await engine.focusAt(
+        (details.localPosition.dx / size.width).clamp(0.0, 1.0),
+        (details.localPosition.dy / size.height).clamp(0.0, 1.0),
+      );
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> _openCameraControls() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(builder: (context, updateSheet) {
+        return SafeArea(child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('ক্যামেরা ও পোজ সেটিংস', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Text('এক্সপোজার  ${exposure.toStringAsFixed(1)} EV'),
+            Slider(min: -2, max: 2, divisions: 8, value: exposure,
+              onChanged: (v) async {
+                updateSheet(() => exposure = v);
+                setState(() {});
+                try {
+                  await engine.setExposure((v * 2).round());
+                  await Store.p.setDouble('cameraExposure', v);
+                } catch (e) { _fail(e); }
+              }),
+            Text('ঘোস্টের স্বচ্ছতা  ${(ghostOpacity * 100).round()}%'),
+            Slider(min: .10, max: .90, divisions: 16, value: ghostOpacity,
+              onChanged: (v) {
+                updateSheet(() => ghostOpacity = v);
+                setState(() {});
+                Store.p.setDouble('ghostOpacity', v);
+              }),
+            Text('ঘোস্টের আকার  ${(ghostScale * 100).round()}%'),
+            Slider(min: .70, max: 1.30, divisions: 12, value: ghostScale,
+              onChanged: (v) {
+                updateSheet(() => ghostScale = v);
+                setState(() {});
+                Store.p.setDouble('ghostScale', v);
+              }),
+          ]),
+        ));
+      }),
+    );
+  }
+
   void _on(PoseUiState s) {
     if (busy) return;
     final changed = s.hintText != spoken;
@@ -146,17 +214,17 @@ class _CameraState extends State<CameraScreen> {
   Widget _ghost(Size size) {
     // নিজের ছবির পোজ: ছবির রেখাটাই ফ্রেম, সবসময় দেখা যায়।
     final frame = photoFrame(widget.pose);
-    if (frame != null) return SizedBox.expand(child: frame);
+    if (frame != null) return SizedBox.expand(child: Opacity(opacity: ghostOpacity, child: Transform.scale(scale: ghostScale, child: frame)));
     final rect = ghostRect(widget.pose, ui.overlayPoints, size, lens == 'front');
     // কেউ সামনে না থাকলেও হালকা ছায়া থাকে; মানুষ পেলে তার শরীরে গিয়ে বসে।
     // সেলফিতে পুরো শরীরের ছায়া কাজে লাগে না, কোণার ছোট পোজটাই যথেষ্ট।
     if (widget.selfie) return const SizedBox();
     if (rect == null) {
-      return Padding(padding: const EdgeInsets.all(32), child: widget.pose.figure(opacity: .25));
+      return Padding(padding: const EdgeInsets.all(32), child: Opacity(opacity: ghostOpacity, child: Transform.scale(scale: ghostScale, child: widget.pose.figure(opacity: 1))));
     }
     return Stack(children: [AnimatedPositioned.fromRect(
       rect: rect, duration: const Duration(milliseconds: 150),
-      child: widget.pose.figure(opacity: .35))]);
+      child: Opacity(opacity: ghostOpacity, child: Transform.scale(scale: ghostScale, child: widget.pose.figure(opacity: 1))))]);
   }
 
   /// ✓ ঠিক আছে, ✗ ঠিক করতে হবে, … এখনো মাপা হয়নি।
@@ -175,14 +243,17 @@ class _CameraState extends State<CameraScreen> {
     final ready = ui.state == 'holding' || ui.state == 'capturing';
     final color = ready ? success : warning;
     return Scaffold(body: SafeArea(child: Stack(fit: StackFit.expand, children: [
-      Center(child: AspectRatio(aspectRatio: ui.frameAspect, child: Stack(fit: StackFit.expand, children: [
+      Center(child: AspectRatio(aspectRatio: ui.frameAspect, child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) => _focusAt(details, Size(ui.frameAspect, 1)),
+        child: Stack(fit: StackFit.expand, children: [
         widget.preview ?? AndroidView(viewType: 'posesathi/camera_preview',
             onPlatformViewCreated: (_) => engine.start(startArgs).catchError(_fail)),
         // ছায়াটা স্থির ফ্রেম নয়: যার ছবি উঠছে তার শরীরের মাপে ও জায়গায় বসে।
         IgnorePointer(child: LayoutBuilder(builder: (_, box) => _ghost(box.biggest))),
         if (grid) const IgnorePointer(child: CustomPaint(painter: GridLines())),
         IgnorePointer(child: CustomPaint(painter: Dots(ui.overlayPoints, color, lens == 'front'))),
-      ]))),
+      ])))),
       const Positioned(left: 8, top: 8, child: BackButton()),
       // পোজটা সবসময় ছোট করে কোণায় দেখা যায়।
       Positioned(right: 16, top: 100, child: IgnorePointer(child: Container(
@@ -220,6 +291,8 @@ class _CameraState extends State<CameraScreen> {
             icon: Icon(flash ? Icons.flash_on : Icons.flash_off)),
         IconButton(tooltip: 'গ্রিড লাইন', onPressed: _toggleGrid,
             icon: Icon(grid ? Icons.grid_on : Icons.grid_off)),
+        IconButton(tooltip: 'ক্যামেরা ও পোজ সেটিংস', onPressed: _openCameraControls,
+            icon: const Icon(Icons.tune)),
       ])),
       Positioned(right: 16, bottom: 32, child: IconButton(
         tooltip: 'ক্যামেরা বদলান', onPressed: _switchLens, icon: const Icon(Icons.cameraswitch))),
