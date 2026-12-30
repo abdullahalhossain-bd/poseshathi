@@ -17,6 +17,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test test/engine_test.dart
+      - run: flutter test test/model_catalog_test.dart
       - run: flutter test --update-goldens test/camera_test.dart
       - run: flutter build apk --debug
       - run: cd android && ./gradlew :coach:test :pipeline:test :vision:testDebugUnitTest :camera:testDebugUnitTest
