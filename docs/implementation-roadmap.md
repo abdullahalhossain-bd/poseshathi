@@ -32,6 +32,7 @@ This document is the acceptance plan for the full offline-first product work. It
 
 ### Stage B — Camera and ghost controls
 - Expose exposure compensation and tap-to-focus in the camera UI.
+- Expose continuous torch illumination separately from still-photo flash.
 - Add persistent ghost opacity and scale controls; add reset-to-default.
 - Add torch/continuous light only where the camera hardware supports it; distinguish torch from still-photo flash.
 - Add supported zoom range and lens capability reporting instead of assuming fixed 1x/2x/4x steps.
@@ -86,6 +87,7 @@ This document is the acceptance plan for the full offline-first product work. It
 
 - Flutter camera UI now exposes tap-to-focus and exposure controls through the existing native channel.
 - Ghost overlay opacity and scale are adjustable and persisted locally.
+- Continuous torch is exposed separately from still-photo flash through CameraX and the Flutter UI.
 - Added a widget test for the new camera control sheet.
 - CI now invokes the model fetch script with bash, avoiding reliance on its executable bit.
 
