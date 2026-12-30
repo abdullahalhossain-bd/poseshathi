@@ -57,6 +57,11 @@ class _CameraState extends State<CameraScreen> {
     });
   }
 
+  Future<void> _startEngine() async {
+    await engine.start(startArgs);
+    if (exposure.round() != 0) await engine.setExposure(exposure.round());
+  }
+
   void _fail(Object e) {
     if (mounted) setState(() => error = e is PlatformException ? (e.message ?? e.code) : '$e');
   }
@@ -67,7 +72,7 @@ class _CameraState extends State<CameraScreen> {
       if (!mounted) return;
       sub = engine.states.listen(_on, onError: _fail);
       setState(() => allowed = ok);
-      if (ok && widget.preview != null) await engine.start(startArgs);
+      if (ok && widget.preview != null) await _startEngine();
     } catch (e) {
       _fail(e);
     }
@@ -252,7 +257,7 @@ class _CameraState extends State<CameraScreen> {
         onTapUp: _focusAt,
         child: Stack(key: _previewKey, fit: StackFit.expand, children: [
         widget.preview ?? AndroidView(viewType: 'posesathi/camera_preview',
-            onPlatformViewCreated: (_) => engine.start(startArgs).catchError(_fail)),
+            onPlatformViewCreated: (_) => _startEngine().catchError(_fail)),
         // ছায়াটা স্থির ফ্রেম নয়: যার ছবি উঠছে তার শরীরের মাপে ও জায়গায় বসে।
         IgnorePointer(child: LayoutBuilder(builder: (_, box) => _ghost(box.biggest))),
         if (grid) const IgnorePointer(child: CustomPaint(painter: GridLines())),
