@@ -10,10 +10,18 @@ import 'camera.dart';
 import 'core.dart';
 import 'suggest.dart';
 import 'viewer.dart';
+import 'models/model_manager.dart';
+import 'models/model_manager_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Store.p = await SharedPreferences.getInstance();
+  try {
+    // Starts persistent task restoration only; no model is downloaded automatically.
+    await OfflineModelManager.instance.initialize();
+  } catch (e) {
+    debugPrint('Offline model manager unavailable: $e');
+  }
   runApp(MaterialApp(title: 'PoseSathi', theme: theme, home: const Shell()));
 }
 
@@ -217,6 +225,13 @@ class _SettingsState extends State<Settings> {
 
   @override
   Widget build(BuildContext context) => ListView(children: [
+    ListTile(
+      leading: const Icon(Icons.downloading),
+      title: const Text('অফলাইন মডেল ম্যানেজার'),
+      subtitle: const Text('ঐচ্ছিক AI মডেল ডাউনলোড, আপডেট ও মুছুন'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => open(context, const ModelManagerScreen()),
+    ),
     toggle('autoCapture', 'ভালো মুহূর্তে নিজে ছবি তুলবে', true),
     toggle('suggest', 'পোজ আর সেরা ছবির পরামর্শ', true),
     toggle('voice', 'ভয়েস কোচিং', true),
