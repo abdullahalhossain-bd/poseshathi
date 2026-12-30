@@ -51,6 +51,7 @@ class CameraChannel(
                 camera.setFlash(false)
                 camera.bind(owner, view)
                 camera.awaitReady()
+                camera.setTorch(false)
                 result.success(null)
             }
             "stop" -> reply(result) { camera.stop(); result.success(null) }
