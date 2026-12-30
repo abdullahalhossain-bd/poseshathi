@@ -13,7 +13,7 @@ jobs:
         with: { channel: stable }
       - run: flutter create --platforms=android --org com.posesathi --project-name posesathi .
       - run: python3 tools/setup_android.py
-      - run: ./fetch_model.sh
+      - run: bash ./fetch_model.sh
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test test/engine_test.dart
