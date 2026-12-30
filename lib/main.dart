@@ -1,9 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'camera.dart';
 import 'core.dart';
+import 'suggest.dart';
+import 'viewer.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,7 +46,7 @@ class Home extends StatelessWidget {
   const Home({super.key});
   Widget card(BuildContext c, String title, bool solo) => Card(
     color: solo ? elevated : accent,
-    child: InkWell(onTap: () => open(c, const Picker()), child: SizedBox(height: 160, child: Center(
+    child: InkWell(onTap: () => open(c, Picker(selfie: solo)), child: SizedBox(height: 160, child: Center(
       child: Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: solo ? ink : bg))))));
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
@@ -52,7 +57,8 @@ class Home extends StatelessWidget {
 }
 
 class Picker extends StatelessWidget {
-  const Picker({super.key});
+  const Picker({super.key, this.selfie = false});
+  final bool selfie;
   @override
   Widget build(BuildContext context) => DefaultTabController(length: 4, child: Scaffold(
     appBar: AppBar(title: const Text('পোজ বাছুন'),
@@ -63,7 +69,7 @@ class Picker extends StatelessWidget {
           children: [
             for (final p in poses.where((p) => t == 'সব' || p.tag == t))
               Card(child: InkWell(
-                onTap: () => open(context, CameraScreen(p)),
+                onTap: () => open(context, CameraScreen(p, selfie: selfie)),
                 child: Column(children: [
                   Expanded(child: Padding(padding: const EdgeInsets.all(8), child: p.figure())),
                   Text(p.name),
@@ -80,6 +86,29 @@ class Library extends StatefulWidget {
 
 class _LibraryState extends State<Library> {
   bool busy = false;
+  bool picking = false;
+
+  /// শেষের ১২টা ছবির মধ্যে থেকে একটা বেছে দেখায়।
+  Future<void> pickForPost(List<String> photos) async {
+    setState(() => picking = true);
+    final recent = photos.length > 12 ? photos.sublist(photos.length - 12) : photos;
+    try {
+      final best = await suggestBest(Engine(), recent);
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (c) => AlertDialog(
+        title: const Text('পোস্টের জন্য পরামর্শ'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: double.maxFinite, height: 280, child: photo(recent[best.index])),
+          const SizedBox(height: 8),
+          Text(best.why),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('ঠিক আছে'))]));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ছবিগুলো যাচাই করা যায়নি')));
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
 
   Future<void> upload() async {
     final x = await ImagePicker().pickImage(source: ImageSource.gallery);
@@ -87,9 +116,37 @@ class _LibraryState extends State<Library> {
     setState(() => busy = true);
     var msg = 'পোজ সেভ হয়েছে';
     try {
-      await Store.add('customPoses', [await Engine().extractPose(x.path)]);
-    } on PlatformException catch (e) {
-      msg = e.code == 'NO_POSE' ? 'পোজ পাওয়া যায়নি। একজনের পুরো শরীরের ছবি দিন।' : 'ছবিটা পড়া যায়নি। আরেকটা ছবি দিন।';
+      Map<String, dynamic>? data;
+      try {
+        data = jsonDecode(await Engine().extractPose(x.path)) as Map<String, dynamic>;
+      } on PlatformException catch (e) {
+        if (e.code != 'NO_POSE') rethrow;
+      }
+      // আসল ছবিটাই গাইড হিসেবে দেখানো হয়, তাই অ্যাপের নিজের ফোল্ডারে একটা কপি।
+      final dir = await getApplicationDocumentsDirectory();
+      final kept = await File(x.path).copy('${dir.path}/pose_${DateTime.now().microsecondsSinceEpoch}.jpg');
+      if (data == null) {
+        // হাত-পা যথেষ্ট দেখা যায়নি (যেমন অর্ধেক শরীরের ছবি): স্কোর ছাড়া, শুধু দেখে মেলানোর পোজ।
+        final image = await decodeImageFromList(await kept.readAsBytes());
+        data = {'aspect': image.width / image.height, 'limbs': [], 'points': List.filled(33, null)};
+        image.dispose();
+        msg = 'পোজ সেভ হয়েছে। এটায় স্কোর হবে না, ছবি দেখে মিলিয়ে বোতাম চাপুন।';
+      } else if ((data['limbs'] as List).length < 8) {
+        // ৮টা হাত-পায়ের অংশের মধ্যে কিছু ধরা না পড়লে স্কোর ভরসাযোগ্য নয়।
+        msg = 'পোজ সেভ হয়েছে। হাত-পা পুরো ধরা যায়নি, তাই স্কোর ভুল হতে পারে। ছবি দেখে মিলিয়ে বোতাম চাপুন।';
+      }
+      data['image'] = kept.path;
+      try {
+        final out = '${kept.path}.outline.png';
+        if (await Engine().outline(kept.path, out)) data['outline'] = out;
+      } catch (_) {
+        // রেখা না বানানো গেলে ক্যামেরায় ছবিটাই হালকা করে দেখানো হবে।
+      }
+      await Store.add('customPoses', [jsonEncode(data)]);
+    } on FileSystemException {
+      msg = 'ছবি সেভ করা যায়নি। ফোনে জায়গা আছে কিনা দেখুন।';
+    } catch (_) {
+      msg = 'ছবিটা পড়া যায়নি। আরেকটা ছবি দিন।';
     }
     if (!mounted) return;
     setState(() => busy = false);
@@ -103,22 +160,32 @@ class _LibraryState extends State<Library> {
     return ListView(padding: const EdgeInsets.all(16), children: [
       FilledButton(onPressed: busy ? null : upload,
           child: Text(busy ? 'পোজ বের করা হচ্ছে…' : 'নিজের ছবি থেকে পোজ বানান')),
-      const Text('শুধু পোজের পয়েন্ট ফোনে থাকে, ছবিটা রাখা হয় না।'),
+      const Text('ছবি আর পোজের পয়েন্ট শুধু আপনার ফোনেই থাকে।'),
       Wrap(spacing: 8, runSpacing: 8, children: [
         for (var i = 0; i < mine.length; i++)
           SizedBox(width: 104, height: 200, child: Column(children: [
             Expanded(child: InkWell(onTap: () => open(context, CameraScreen(Pose.custom(mine[i]))),
                 child: Card(child: Pose.custom(mine[i]).figure()))),
             IconButton(tooltip: 'পোজ মুছুন', icon: const Icon(Icons.delete_outline), onPressed: () async {
+              await deletePoseImage(mine[i]);
               await Store.p.setStringList('customPoses', [...mine]..removeAt(i));
               if (mounted) setState(() {});
             }),
           ])),
       ]),
       const ListTile(title: Text('তোলা ছবি')),
+      if (Store.flag('suggest', true) && photos.length > 1) OutlinedButton(
+          onPressed: picking ? null : () => pickForPost(photos),
+          child: Text(picking ? 'যাচাই হচ্ছে…' : '★ পোস্টের জন্য সেরা ছবি বাছুন')),
       if (photos.isEmpty) const Text('এখনো ছবি নেই। ক্যামেরা বোতাম চেপে প্রথম ছবি তুলুন।'),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final f in photos) SizedBox(width: 104, height: 140, child: photo(f)),
+        for (var i = 0; i < photos.length; i++)
+          SizedBox(width: 104, height: 140, child: InkWell(
+            onTap: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => PhotoViewer(i)));
+              if (mounted) setState(() {});
+            },
+            child: photo(photos[i]))),
       ]),
     ]);
   }
@@ -140,6 +207,8 @@ class _SettingsState extends State<Settings> {
 
   @override
   Widget build(BuildContext context) => ListView(children: [
+    toggle('autoCapture', 'ভালো মুহূর্তে নিজে ছবি তুলবে', true),
+    toggle('suggest', 'পোস্টের জন্য সেরা ছবির পরামর্শ', true),
     toggle('voice', 'ভয়েস কোচিং', true),
     toggle('silent', 'নিঃশব্দ মোড'),
     toggle('confidence', 'আত্মবিশ্বাস মোড', true),
@@ -154,7 +223,12 @@ class _SettingsState extends State<Settings> {
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('থাক')),
           TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('মুছুন')),
         ]));
-      if (ok == true) await Store.p.remove('customPoses');
+      if (ok == true) {
+        for (final json in Store.list('customPoses')) {
+          await deletePoseImage(json);
+        }
+        await Store.p.remove('customPoses');
+      }
     }),
   ]);
 }

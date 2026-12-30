@@ -21,6 +21,16 @@ import com.posesathi.coach.PoseDefinition
 import com.posesathi.vision.android.PhotoPose
 import com.posesathi.pipeline.PoseCatalog
 import com.posesathi.pipeline.PosePipeline
+import com.posesathi.pipeline.BackgroundReport
+import com.posesathi.pipeline.analyzeBackground
+import com.posesathi.pipeline.outlinePixels
+import com.posesathi.vision.PersonSegmenter
+import com.posesathi.vision.SmileDetector
+import com.posesathi.pipeline.PhotoFacts
+import com.posesathi.pipeline.judgePhotos
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
 import com.posesathi.pipeline.measureLight
 import com.posesathi.pipeline.scanBackground
 import com.posesathi.pipeline.sharpness
@@ -66,9 +76,21 @@ class PoseEngineChannel(
     private var custom: List<List<Number>>? = null
     private var strictness = 0.5f
     private var confidence = true
+    /** A photo-only pose: advice but no score and no automatic capture. */
+    private var guideOnly = false
+    /** Off in settings: only the shutter button takes photos. */
+    private var autoCapture = true
+    private val smiles = SmileDetector(app)
     private var sink: EventChannel.EventSink? = null
     private var burst: Deferred<List<String>>? = null
     private var running = false
+    /** Segmentation is slow, so it runs on its own thread, a few times a second at most. */
+    private val segmenter = PersonSegmenter(app)
+    private val segmentThread = Executors.newSingleThreadExecutor()
+    private var segmenting = false
+    private var segmentedAt = 0L
+    private var segmenterFailed = false
+    private var behind: BackgroundReport? = null
     /** Newest camera frame: gives the image size and light level for results. */
     @Volatile private var latest: Bitmap? = null
 
@@ -87,13 +109,19 @@ class PoseEngineChannel(
                 custom = call.argument<List<List<Number>>>("limbs")
                 strictness = call.argument<Double>("strictness")?.toFloat() ?: 0.5f
                 confidence = call.argument<Boolean>("confidence") ?: true
-                // A new camera screen starts on the back lens.
-                if (front) { front = false; camera.switchLens(com.posesathi.camera.Lens.BACK) }
+                guideOnly = call.argument<Boolean>("guideOnly") ?: false
+                autoCapture = call.argument<Boolean>("autoCapture") ?: true
+                // Each camera screen says which lens it starts on: front for a selfie, else back.
+                front = call.argument<String>("lens") == "front"
+                camera.switchLens(if (front) com.posesathi.camera.Lens.FRONT else com.posesathi.camera.Lens.BACK)
                 newPipeline(); startVision(); cameraChannel.handle(call, result)
             }
             "stop" -> { stopVision(); cameraChannel.handle(call, result) }
             "capture" -> capture(result)
             "extractPose" -> extractPose(call.argument<String>("path"), result)
+            "outline" -> outline(call.argument<String>("path"), call.argument<String>("out"), result)
+            "deleteFromGallery" -> deleteFromGallery(call.argument<String>("path"), result)
+            "suggest" -> suggest(call.argument<List<String>>("paths"), result)
             "restart" -> { resetSession(); camera.clearCaptures(); result.success(null) }
             "save" -> save(call.argument<String>("path"), result)
             "camera.switch" -> {
@@ -108,7 +136,7 @@ class PoseEngineChannel(
     private fun newPipeline() {
         resetSession()
         val pose = custom?.let(PoseCatalog::custom) ?: PoseCatalog.byId(poseId)
-        pipeline = PosePipeline(if (front) pose.mirrored() else pose, strictness, confidence)
+        pipeline = PosePipeline(if (front) pose.mirrored() else pose, strictness, confidence, selfie = front, guideOnly = guideOnly, autoCapture = autoCapture)
     }
 
     private fun startVision() {
@@ -129,6 +157,7 @@ class PoseEngineChannel(
         camera.clearFrameListener()
         vision.close()
         latest = null
+        behind = null
         resetSession()
     }
 
@@ -141,14 +170,45 @@ class PoseEngineChannel(
     private fun onPose(result: PoseFrameResult) {
         if (!running) return
         val bitmap = latest
+        // The front camera faces the other way, so its up and down are reversed.
+        val pitchDown = tilt.pitch?.let { if (front) -it else it }
         val conditions = if (bitmap == null) FrameConditions(tiltDeg = tilt.degrees) else {
             val light = measureLight(bitmap.width, bitmap.height, bitmap::getPixel, result.landmarks)
-            val bg = scanBackground(bitmap.width, bitmap.height, bitmap::getPixel, result.landmarks)
-            light.copy(tiltDeg = tilt.degrees, backgroundClutter = bg.clutter, headMerge = bg.headMerge)
+            updateBackground(bitmap)
+            val exact = behind
+            if (exact != null) {
+                light.copy(tiltDeg = tilt.degrees, backgroundClutter = exact.clutter,
+                    headMerge = exact.headMerge, blendsIn = exact.blendsIn)
+            } else { // no model or no clear person: the rough landmark-based check
+                val bg = scanBackground(bitmap.width, bitmap.height, bitmap::getPixel, result.landmarks)
+                light.copy(tiltDeg = tilt.degrees, backgroundClutter = bg.clutter, headMerge = bg.headMerge)
+            }
         }
-        val update = pipeline.onResult(result, bitmap?.width ?: 0, bitmap?.height ?: 0, conditions)
+        val update = pipeline.onResult(
+            result, bitmap?.width ?: 0, bitmap?.height ?: 0, conditions.copy(pitchDownDeg = pitchDown))
         sink?.success(update.json)
         if (update.startCapture) startBurst()
+    }
+
+    private fun updateBackground(bitmap: Bitmap) {
+        val now = SystemClock.uptimeMillis()
+        if (segmenting || segmenterFailed || now - segmentedAt < SEGMENT_EVERY_MS) return
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return
+        segmenting = true
+        segmentedAt = now
+        segmentThread.execute {
+            val report = runCatching {
+                segmenter.segment(copy)?.let { mask ->
+                    analyzeBackground(copy.width, copy.height, copy::getPixel, mask.person, mask.width, mask.height)
+                }
+            }
+            copy.recycle()
+            main.post {
+                segmenting = false
+                report.exceptionOrNull()?.let { Log.w(TAG, "background check off", it); segmenterFailed = true }
+                behind = if (running) report.getOrNull() else null
+            }
+        }
     }
 
     private fun startBurst() {
@@ -228,7 +288,81 @@ class PoseEngineChannel(
         }
     }
 
-    private fun readPose(path: String): String? {
+    /** Measures each photo and replies with a score and reasons, in the order given. */
+    private fun suggest(paths: List<String>?, result: MethodChannel.Result) {
+        if (paths == null) return result.error("BAD_ARGUMENT", "paths required", null)
+        scope.launch {
+            try {
+                // The segmenter and smile detector belong to the segment thread.
+                val facts = withContext(segmentThread.asCoroutineDispatcher()) { paths.map(::measure) }
+                val json = JSONArray()
+                for (v in judgePhotos(facts)) {
+                    json.put(JSONObject().put("score", v.score).put("good", JSONArray(v.good)).put("bad", JSONArray(v.bad)))
+                }
+                result.success(json.toString())
+            } catch (e: Exception) {
+                result.error("SUGGEST_FAILED", e.message, null)
+            }
+        }
+    }
+
+    private fun measure(path: String): PhotoFacts {
+        val nothing = PhotoFacts(0.0, null, null, null, null, null)
+        val image = decodeUpright(path)?.copy(Bitmap.Config.ARGB_8888, false) ?: return nothing
+        // Sharpness is compared between photos, so measure it at one size.
+        val width = 480
+        val height = maxOf(3, width * image.height / image.width)
+        val small = Bitmap.createScaledBitmap(image, width, height, true)
+        val pixels = IntArray(width * height)
+        small.getPixels(pixels, 0, width, 0, 0, width, height)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            pixels[i] = ((p shr 16 and 255) * 299 + (p shr 8 and 255) * 587 + (p and 255) * 114) / 1000
+        }
+        // A missing model only leaves that measurement out.
+        val light = runCatching {
+            measureLight(image.width, image.height, image::getPixel, PhotoPose.detect(app, image))
+        }.getOrNull()
+        val background = runCatching {
+            segmenter.segment(image)?.let { mask ->
+                analyzeBackground(image.width, image.height, image::getPixel, mask.person, mask.width, mask.height)
+            }
+        }.getOrNull()
+        return PhotoFacts(
+            sharpness(pixels, width, height),
+            runCatching { faceChecker.eyesClosed(image) }.getOrNull(),
+            runCatching { smiles.smile(image) }.getOrNull(),
+            light?.faceLuma, light?.backgroundLuma, background,
+        )
+    }
+
+    /** Writes the outline of the person in a photo to [out] as a transparent PNG, to use as a frame. */
+    private fun outline(path: String?, out: String?, result: MethodChannel.Result) {
+        if (path == null || out == null) return result.error("BAD_ARGUMENT", "path and out required", null)
+        scope.launch {
+            try {
+                // The segmenter belongs to its own thread.
+                val made = withContext(segmentThread.asCoroutineDispatcher()) { writeOutline(path, out) }
+                result.success(made)
+            } catch (e: Exception) {
+                result.error("OUTLINE_FAILED", e.message, null)
+            }
+        }
+    }
+
+    private fun writeOutline(path: String, out: String): Boolean {
+        val photo = decodeUpright(path) ?: return false
+        val argb = photo.copy(Bitmap.Config.ARGB_8888, false) ?: return false
+        val mask = segmenter.segment(argb) ?: return false
+        val width = 480
+        val height = width * argb.height / argb.width
+        val pixels = outlinePixels(mask.person, mask.width, mask.height, width, height) ?: return false
+        val line = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        File(out).outputStream().use { line.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return true
+    }
+
+    private fun decodeUpright(path: String): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         val options = BitmapFactory.Options().apply {
@@ -243,8 +377,12 @@ class PoseEngineChannel(
             ExifInterface.ORIENTATION_ROTATE_270 -> 270f
             else -> 0f
         }
-        val image = if (degrees == 0f) raw
+        return if (degrees == 0f) raw
         else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees) }, true)
+    }
+
+    private fun readPose(path: String): String? {
+        val image = decodeUpright(path) ?: return null
         val landmarks = PhotoPose.detect(app, image)
         val aspect = image.width.toFloat() / image.height
         val pose = PoseDefinition.fromLandmarks("custom", landmarks, aspect) ?: return null
@@ -267,6 +405,42 @@ class PoseEngineChannel(
             } catch (e: Exception) {
                 result.error("SAVE_FAILED", e.message, null)
             }
+        }
+    }
+
+    /**
+     * Deletes the gallery copies of a photo kept in the app, and replies with how many went.
+     * A copy is one of our PoseSathi_ pictures with exactly the same bytes. Android 10+ only
+     * lets the app do this for pictures it saved itself since it was installed.
+     */
+    private fun deleteFromGallery(path: String?, result: MethodChannel.Result) {
+        if (path == null) return result.error("BAD_ARGUMENT", "path required", null)
+        scope.launch {
+            try {
+                result.success(withContext(Dispatchers.IO) { deleteCopies(File(path)) })
+            } catch (e: Exception) {
+                result.error("DELETE_FAILED", e.message, null)
+            }
+        }
+    }
+
+    private fun deleteCopies(source: File): Int {
+        if (!source.isFile) return 0
+        val bytes = source.readBytes()
+        val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val found = mutableListOf<Uri>()
+        app.contentResolver.query(
+            images,
+            arrayOf(MediaStore.Images.Media._ID),
+            "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ? AND ${MediaStore.Images.Media.SIZE} = ?",
+            arrayOf("PoseSathi_%", bytes.size.toString()),
+            null,
+        )?.use { rows ->
+            while (rows.moveToNext()) found += android.content.ContentUris.withAppendedId(images, rows.getLong(0))
+        }
+        return found.count { uri ->
+            val same = app.contentResolver.openInputStream(uri)?.use { it.readBytes().contentEquals(bytes) } == true
+            same && app.contentResolver.delete(uri, null, null) > 0
         }
     }
 
@@ -293,11 +467,17 @@ class PoseEngineChannel(
         events.setStreamHandler(null)
         stopVision()
         faceChecker.close()
+        segmentThread.execute {
+            segmenter.close()
+            smiles.close()
+        }
+        segmentThread.shutdown()
         scope.cancel()
     }
 
     private companion object {
         const val TAG = "PoseSathi"
         const val BURST = 3
+        const val SEGMENT_EVERY_MS = 500L
     }
 }

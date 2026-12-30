@@ -26,19 +26,74 @@ class Pose {
     final d = jsonDecode(json) as Map<String, dynamic>;
     return Pose(0, '', '', data: d);
   }
+  /// হাত-পায়ের কোণ নেই এমন পোজ: কোচিং ছাড়া শুধু ছবিটা দেখানো হয়।
+  bool get guideOnly => data != null && (data!['limbs'] as List).isEmpty;
   Map<String, Object> get startArgs => {
     'poseId': id,
+    'guideOnly': guideOnly,
     if (data != null) 'limbs': data!['limbs'] as Object,
     'strictness': Store.p.getDouble('strictness') ?? .5,
     'confidence': Store.flag('confidence', true),
+    'autoCapture': Store.flag('autoCapture', true),
   };
   final int id;
   final String asset, tag;
   String get name => data == null ? 'পোজ $id' : 'আমার পোজ';
+  /// রেফারেন্স ছবির মাপ, কোমরের মাঝখান আর কাঁধ থেকে কোমরের দূরত্ব।
+  ({Size size, Offset hips, double torso})? get reference {
+    // অ্যাপের SVG গুলোর viewBox 200x440, কাঁধ y=105, কোমর y=232।
+    if (data == null) return (size: const Size(200, 440), hips: const Offset(100, 232), torso: 127.0);
+    final points = data!['points'] as List;
+    if ([11, 12, 23, 24].any((i) => points[i] == null)) return null;
+    final size = Size(((data!['aspect'] as num) * 1000).toDouble(), 1000);
+    Offset at(int i) => Offset((points[i][0] as num) * size.width, (points[i][1] as num) * size.height);
+    final hips = (at(23) + at(24)) / 2;
+    final torso = ((at(11) + at(12)) / 2 - hips).distance;
+    return torso > 0 ? (size: size, hips: hips, torso: torso) : null;
+  }
+
   Widget figure({double opacity = 1}) => Opacity(opacity: opacity, child: data == null
       ? SvgPicture.asset(asset, semanticsLabel: name)
-      : Center(child: AspectRatio(aspectRatio: (data!['aspect'] as num).toDouble(),
-          child: CustomPaint(painter: Outline(data!['points'] as List)))));
+      : Center(child: AspectRatio(aspectRatio: (data!['aspect'] as num).toDouble(), child: _custom())));
+
+  /// আসল ছবি থাকলে সেটাই, না থাকলে (আগে সেভ করা পোজ) পয়েন্টের রেখা।
+  Widget _custom() {
+    final path = data!['image'] as String?;
+    return path != null && File(path).existsSync()
+        ? Image.file(File(path), fit: BoxFit.cover, semanticLabel: name)
+        : CustomPaint(painter: Outline(data!['points'] as List));
+  }
+}
+
+/// [body]-র কাঁধ-কোমর দেখে রেফারেন্সটা ক্যামেরার ছবির কোথায় ও কত বড় বসবে।
+/// মানুষ পাওয়া না গেলে বা রেফারেন্সে কাঁধ-কোমর না থাকলে null।
+Rect? ghostRect(Pose pose, List<Offset> body, Size frame, bool mirror) {
+  final ref = pose.reference;
+  if (ref == null || body.length != 33) return null;
+  Offset at(int i) => Offset((mirror ? 1 - body[i].dx : body[i].dx) * frame.width, body[i].dy * frame.height);
+  final hips = (at(23) + at(24)) / 2;
+  final torso = ((at(11) + at(12)) / 2 - hips).distance;
+  if (torso < frame.height * .08) return null;
+  final scale = torso / ref.torso;
+  return (hips - ref.hips * scale) & (ref.size * scale);
+}
+
+/// নিজের ছবি থেকে বানানো পোজের ক্যামেরা-ফ্রেম: ছবির মানুষটার রেখা, রেখা না থাকলে হালকা ছবি।
+/// অন্য পোজে null।
+Widget? photoFrame(Pose pose) {
+  bool there(String? path) => path != null && File(path).existsSync();
+  final line = pose.data?['outline'] as String?;
+  final photo = pose.data?['image'] as String?;
+  if (there(line)) return Opacity(opacity: .85, child: Image.file(File(line!), fit: BoxFit.cover));
+  if (there(photo)) return Opacity(opacity: .3, child: Image.file(File(photo!), fit: BoxFit.cover));
+  return null;
+}
+
+Future<void> deletePoseImage(String json) async {
+  final data = jsonDecode(json) as Map<String, dynamic>;
+  for (final path in [data['image'] as String?, data['outline'] as String?]) {
+    if (path != null && File(path).existsSync()) await File(path).delete();
+  }
 }
 
 const _files = ['komore-hat', 'matha-chhoa', 'hat-bhaj', 'khola-hat', 'chibuke-hat', 'soja', 'dui-hat-upore'];

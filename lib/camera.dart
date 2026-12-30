@@ -6,8 +6,10 @@ import 'core.dart';
 import 'review.dart';
 
 class CameraScreen extends StatefulWidget {
-  const CameraScreen(this.pose, {super.key, this.engine, this.preview});
+  const CameraScreen(this.pose, {super.key, this.engine, this.preview, this.selfie = false});
   final Pose pose;
+  /// সেলফি: সামনের ক্যামেরা, স্কোর ছাড়া; স্থির থাকলে নিজে ছবি ওঠে।
+  final bool selfie;
   final Engine? engine;
   final Widget? preview; // test-এ native view-র বদলে
   @override
@@ -22,7 +24,15 @@ class _CameraState extends State<CameraScreen> {
   String? error, spoken;
   bool busy = false;
   bool? allowed;
-  String lens = 'back';
+  double zoom = 1;
+  bool flash = false;
+  bool grid = Store.flag('grid');
+  late String lens = widget.selfie ? 'front' : 'back';
+  Map<String, Object> get startArgs => {
+    ...widget.pose.startArgs,
+    if (widget.selfie) 'lens': 'front',
+    if (widget.selfie) 'guideOnly': true,
+  };
 
   @override
   void initState() {
@@ -40,7 +50,7 @@ class _CameraState extends State<CameraScreen> {
       if (!mounted) return;
       sub = engine.states.listen(_on, onError: _fail);
       setState(() => allowed = ok);
-      if (ok && widget.preview != null) await engine.start(widget.pose.startArgs);
+      if (ok && widget.preview != null) await engine.start(startArgs);
     } catch (e) {
       _fail(e);
     }
@@ -50,10 +60,42 @@ class _CameraState extends State<CameraScreen> {
     final next = lens == 'back' ? 'front' : 'back';
     try {
       await engine.switchLens(next);
-      if (mounted) setState(() => lens = next);
+      // নতুন ক্যামেরায় জুম আর ফ্ল্যাশ আবার শুরু থেকে।
+      if (mounted) setState(() {
+        lens = next;
+        zoom = 1;
+        flash = false;
+      });
     } catch (e) {
       _fail(e);
     }
+  }
+
+  Future<void> _zoom(double ratio) async {
+    try {
+      final used = await engine.setZoom(ratio);
+      if (mounted) setState(() => zoom = used);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> _toggleFlash() async {
+    try {
+      final on = await engine.setFlash(!flash);
+      if (!mounted) return;
+      if (!flash && !on) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('এই ক্যামেরায় ফ্ল্যাশ নেই')));
+      }
+      setState(() => flash = on);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> _toggleGrid() async {
+    setState(() => grid = !grid);
+    await Store.p.setBool('grid', grid);
   }
 
   void _on(PoseUiState s) {
@@ -101,6 +143,27 @@ class _CameraState extends State<CameraScreen> {
     super.dispose();
   }
 
+  Widget _ghost(Size size) {
+    // নিজের ছবির পোজ: ছবির রেখাটাই ফ্রেম, সবসময় দেখা যায়।
+    final frame = photoFrame(widget.pose);
+    if (frame != null) return SizedBox.expand(child: frame);
+    final rect = ghostRect(widget.pose, ui.overlayPoints, size, lens == 'front');
+    // কেউ সামনে না থাকলেও হালকা ছায়া থাকে; মানুষ পেলে তার শরীরে গিয়ে বসে।
+    // সেলফিতে পুরো শরীরের ছায়া কাজে লাগে না, কোণার ছোট পোজটাই যথেষ্ট।
+    if (widget.selfie) return const SizedBox();
+    if (rect == null) {
+      return Padding(padding: const EdgeInsets.all(32), child: widget.pose.figure(opacity: .25));
+    }
+    return Stack(children: [AnimatedPositioned.fromRect(
+      rect: rect, duration: const Duration(milliseconds: 150),
+      child: widget.pose.figure(opacity: .35))]);
+  }
+
+  /// ✓ ঠিক আছে, ✗ ঠিক করতে হবে, … এখনো মাপা হয়নি।
+  Widget _check(String label, bool? ok) => Text(
+    '${ok == null ? '…' : ok ? '✓' : '✗'} $label',
+    style: TextStyle(fontSize: 14, color: ok == null ? muted : ok ? success : warning));
+
   @override
   Widget build(BuildContext context) {
     if (allowed != true) {
@@ -114,11 +177,18 @@ class _CameraState extends State<CameraScreen> {
     return Scaffold(body: SafeArea(child: Stack(fit: StackFit.expand, children: [
       Center(child: AspectRatio(aspectRatio: ui.frameAspect, child: Stack(fit: StackFit.expand, children: [
         widget.preview ?? AndroidView(viewType: 'posesathi/camera_preview',
-            onPlatformViewCreated: (_) => engine.start(widget.pose.startArgs).catchError(_fail)),
-        IgnorePointer(child: Padding(padding: const EdgeInsets.all(32), child: widget.pose.figure(opacity: .4))),
+            onPlatformViewCreated: (_) => engine.start(startArgs).catchError(_fail)),
+        // ছায়াটা স্থির ফ্রেম নয়: যার ছবি উঠছে তার শরীরের মাপে ও জায়গায় বসে।
+        IgnorePointer(child: LayoutBuilder(builder: (_, box) => _ghost(box.biggest))),
+        if (grid) const IgnorePointer(child: CustomPaint(painter: GridLines())),
         IgnorePointer(child: CustomPaint(painter: Dots(ui.overlayPoints, color, lens == 'front'))),
       ]))),
       const Positioned(left: 8, top: 8, child: BackButton()),
+      // পোজটা সবসময় ছোট করে কোণায় দেখা যায়।
+      Positioned(right: 16, top: 100, child: IgnorePointer(child: Container(
+        width: 112, height: 168, padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(color: elevated.withOpacity(.85), borderRadius: BorderRadius.circular(12)),
+        child: widget.pose.figure()))),
       if (score != null) Positioned(right: 16, top: 16, child: Semantics(
         label: 'স্কোর $score',
         child: SizedBox.square(dimension: 72, child: Stack(fit: StackFit.expand, children: [
@@ -130,7 +200,27 @@ class _CameraState extends State<CameraScreen> {
       Positioned(left: 16, right: 16, bottom: 120, child: Semantics(liveRegion: true, child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(color: elevated.withOpacity(.9), borderRadius: BorderRadius.circular(12)),
-        child: Text(error ?? ui.hintText ?? (ready ? 'স্থির থাকুন' : 'ফ্রেমের মধ্যে আসুন'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))))),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (error == null && ui.checks.length == 4) Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(spacing: 14, runSpacing: 4, children: [
+              for (var i = 0; i < 4; i++) _check(const ['আলো', 'ফোন সোজা', 'ফ্রেমিং', 'ব্যাকগ্রাউন্ড'][i], ui.checks[i]),
+            ])),
+          Text(error ?? ui.hintText ?? (ready ? (Store.flag('autoCapture', true) ? 'স্থির থাকুন, ছবি উঠছে' : 'ঠিক আছে, বোতাম চাপুন') : widget.selfie ? 'মুখ ফ্রেমে রেখে বোতাম চাপুন' : widget.pose.guideOnly ? 'রেখার সাথে মিলিয়ে দাঁড়িয়ে বোতাম চাপুন' : 'ফ্রেমের মধ্যে আসুন'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        ])))),
+      Positioned(left: 12, top: 100, child: Column(children: [
+        for (final z in const [1.0, 2.0, 4.0]) Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: ChoiceChip(
+            label: Text('${z.toInt()}×'), showCheckmark: false,
+            selected: (zoom - z).abs() < .05, onSelected: (_) => _zoom(z))),
+      ])),
+      Positioned(left: 8, bottom: 32, child: Row(children: [
+        IconButton(tooltip: 'ফ্ল্যাশ', onPressed: _toggleFlash, isSelected: flash,
+            icon: Icon(flash ? Icons.flash_on : Icons.flash_off)),
+        IconButton(tooltip: 'গ্রিড লাইন', onPressed: _toggleGrid,
+            icon: Icon(grid ? Icons.grid_on : Icons.grid_off)),
+      ])),
       Positioned(right: 16, bottom: 32, child: IconButton(
         tooltip: 'ক্যামেরা বদলান', onPressed: _switchLens, icon: const Icon(Icons.cameraswitch))),
       Positioned(left: 0, right: 0, bottom: 24, child: Center(child: IconButton.filled(
@@ -141,6 +231,21 @@ class _CameraState extends State<CameraScreen> {
   }
 }
 
+/// রুল অব থার্ডস: ছবিকে সমান ৯ ভাগ করা দুইটা খাড়া আর দুইটা আড়াআড়ি রেখা।
+class GridLines extends CustomPainter {
+  const GridLines();
+  @override
+  void paint(Canvas canvas, Size s) {
+    final line = Paint()..color = const Color(0x88FFFFFF)..strokeWidth = 1;
+    for (final f in const [1 / 3, 2 / 3]) {
+      canvas.drawLine(Offset(s.width * f, 0), Offset(s.width * f, s.height), line);
+      canvas.drawLine(Offset(0, s.height * f), Offset(s.width, s.height * f), line);
+    }
+  }
+  @override
+  bool shouldRepaint(GridLines old) => false;
+}
+
 class Dots extends CustomPainter {
   Dots(this.points, this.color, this.mirror);
   final bool mirror;
@@ -149,6 +254,7 @@ class Dots extends CustomPainter {
   @override
   void paint(Canvas canvas, Size s) {
     for (final p in points) {
+      if (p.dx < 0 || p.dx > 1 || p.dy < 0 || p.dy > 1) continue; // ছবির বাইরের পয়েন্ট
       canvas.drawCircle(Offset((mirror ? 1 - p.dx : p.dx) * s.width, p.dy * s.height), 4, Paint()..color = color);
     }
   }

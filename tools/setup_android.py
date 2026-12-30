@@ -50,6 +50,16 @@ dependencies {{
 {deps}}}
 """)
 
+    # The Flutter template asks for -Xmx8G plus 4G metaspace, which can crash the Gradle
+    # daemon on a PC without that much free memory. Replace it with a smaller limit.
+    props = android / "gradle.properties"
+    if props.is_file():
+        props.write_text(re.sub(
+            r"(?m)^org\.gradle\.jvmargs=.*$",
+            "org.gradle.jvmargs=-Xmx2G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m "
+            "-XX:+HeapDumpOnOutOfMemoryError",
+            props.read_text()))
+
     text = manifest.read_text()
     if "android.permission.CAMERA" not in text:
         permissions = ('<uses-permission android:name="android.permission.CAMERA" />\n    '

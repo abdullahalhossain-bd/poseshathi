@@ -15,7 +15,8 @@ object UiStateJson {
         val hint = (output.state as? CoachState.Aligning)?.hint?.let(::quote) ?: "null"
         val score = output.score?.roundToInt()?.toString() ?: "null"
         val points = landmarks.joinToString(",") { "[${it.x},${it.y}]" }
-        return """{"state":"$name","hintText":$hint,"scorePercent":$score,"overlayPoints":[$points]}"""
+        val checks = if (output.checks.isEmpty()) "" else ""","checks":[${output.checks.joinToString(",")}]"""
+        return """{"state":"$name","hintText":$hint,"scorePercent":$score,"overlayPoints":[$points]$checks}"""
     }
 
     private fun quote(s: String): String = buildString {

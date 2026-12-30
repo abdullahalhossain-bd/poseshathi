@@ -1,10 +1,7 @@
-// Plugin versions come from the host project's settings / version catalog.
-// No explicit Kotlin plugin: the host app (android/app) uses AGP 9's built-in Kotlin
-// support rather than applying org.jetbrains.kotlin.android, and mixing that with an
-// explicitly-versioned Kotlin Gradle Plugin in a sibling module risks a compiler/stdlib
-// version mismatch across the build. See README "Not done" / build notes.
+// Kotlin plugin version comes from android/settings.gradle.kts.
 plugins {
     id("com.android.library")
+    id("org.jetbrains.kotlin.android") // needed: gradle.properties has android.builtInKotlin=false
 }
 
 android {

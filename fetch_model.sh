@@ -7,6 +7,11 @@ URL=https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmar
 curl -fL "$URL" -o native/vision/src/main/assets/pose_landmarker_lite.task
 sha256sum native/vision/src/main/assets/pose_landmarker_lite.task | tee model.sha256
 
+# Person/background split for the background check.
+SEG_URL=https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite
+curl -fL "$SEG_URL" -o native/vision/src/main/assets/selfie_segmenter.tflite
+sha256sum native/vision/src/main/assets/selfie_segmenter.tflite | tee -a model.sha256
+
 # Face model for the eyes-closed check (FaceBlinkChecker). Same model store, same convention
 # as the pose model above, but this exact URL has NOT been verified from this environment —
 # this sandbox's network allowlist does not include storage.googleapis.com, so the download

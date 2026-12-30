@@ -1,7 +1,7 @@
-// AGP 9+ with built-in Kotlin (confirmed for this project's generated android/app): no
-// explicit Kotlin Gradle Plugin here, for the same reason as native/vision/build.gradle.kts.
+// Kotlin plugin version comes from android/settings.gradle.kts.
 plugins {
     id("com.android.library")
+    id("org.jetbrains.kotlin.android") // needed: gradle.properties has android.builtInKotlin=false
 }
 
 android {

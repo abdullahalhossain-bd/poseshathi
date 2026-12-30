@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -6,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'core.dart';
+import 'report.dart';
+import 'suggest.dart';
 
 class ReviewScreen extends StatefulWidget {
   const ReviewScreen(this.engine, this.shots, {super.key});
@@ -18,6 +21,47 @@ class ReviewScreen extends StatefulWidget {
 class _ReviewState extends State<ReviewScreen> {
   int i = 0;
   String? get current => widget.shots.isEmpty ? null : widget.shots[i];
+  final reports = <String, String>{}; // ছবি -> ফলাফল
+  int? picked; // পোস্টের জন্য পরামর্শ
+  String why = '';
+
+  @override
+  void initState() {
+    super.initState();
+    check();
+    if (Store.flag('suggest', true)) suggest();
+  }
+
+  Future<void> suggest() async {
+    if (widget.shots.isEmpty) return;
+    try {
+      final best = await suggestBest(widget.engine, widget.shots);
+      if (!mounted) return;
+      setState(() {
+        picked = best.index;
+        why = best.why;
+        i = best.index;
+      });
+      check();
+    } catch (_) {
+      // পরামর্শ না পাওয়া গেলে ছবিগুলো আগের মতোই দেখা যায়।
+    }
+  }
+
+  Future<void> check() async {
+    final path = current;
+    if (path == null || reports.containsKey(path)) return;
+    reports[path] = 'ছবি যাচাই হচ্ছে…';
+    String result;
+    try {
+      final data = jsonDecode(await widget.engine.extractPose(path)) as Map<String, dynamic>;
+      final found = photoProblems(data['points'] as List, (data['aspect'] as num).toDouble());
+      result = found.isEmpty ? '✓ বড় কোনো ভুল ধরা পড়েনি' : found.map((p) => '• $p').join('\n');
+    } catch (_) {
+      result = 'শরীর যথেষ্ট দেখা যায়নি, তাই যাচাই করা গেল না';
+    }
+    if (mounted) setState(() => reports[path] = result);
+  }
 
   Future<void> save() async {
     var msg = 'সেভ হয়েছে';
@@ -43,9 +87,16 @@ class _ReviewState extends State<ReviewScreen> {
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           for (var n = 0; n < widget.shots.length; n++)
             Padding(padding: const EdgeInsets.all(4), child: InkWell(
-              onTap: () => setState(() => i = n),
+              onTap: () {
+                setState(() => i = n);
+                check();
+              },
               child: SizedBox(width: 56, height: 72, child: photo(widget.shots[n])))),
         ]),
+        if (picked != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+            '★ পোস্টের জন্য ${picked! + 1} নম্বর ছবিটা নিন\n$why',
+            style: const TextStyle(fontWeight: FontWeight.w600))),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(reports[current] ?? '')),
         FilledButton(onPressed: current == null ? null : save, child: const Text('সেভ করুন')),
         Row(children: [
           Expanded(child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('আবার তুলুন'))),

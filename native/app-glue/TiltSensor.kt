@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import kotlin.math.atan2
+import kotlin.math.hypot
 
 /**
  * Device roll (left/right tilt) in degrees from level, read from the accelerometer.
@@ -24,6 +25,10 @@ class TiltSensor(context: Context) : SensorEventListener {
     @Volatile var degrees: Float? = null
         private set
 
+    /** How far the back camera points below level; negative means it points up. */
+    @Volatile var pitch: Float? = null
+        private set
+
     fun start() {
         val sensor = accelerometer ?: return
         manager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
@@ -32,6 +37,7 @@ class TiltSensor(context: Context) : SensorEventListener {
     fun stop() {
         manager?.unregisterListener(this)
         degrees = null
+        pitch = null
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -41,6 +47,11 @@ class TiltSensor(context: Context) : SensorEventListener {
         // Portrait hold: y carries most of gravity when level; x grows as the phone leans
         // to one side. atan2 keeps the sign (which side) and stays defined near y = 0.
         degrees = Math.toDegrees(atan2(x.toDouble(), y.toDouble())).toFloat()
+        // The back camera looks along -z, so gravity on +z means it is tipped downwards.
+        val z = event.values[2]
+        val now = Math.toDegrees(atan2(z.toDouble(), hypot(x.toDouble(), y.toDouble()))).toFloat()
+        // Smoothed, so a shaking hand does not flip the hint.
+        pitch = pitch?.let { it * 0.8f + now * 0.2f } ?: now
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

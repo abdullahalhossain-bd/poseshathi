@@ -49,6 +49,8 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
 
     private var lens = initialLens
     private var exposure = 0
+    private var zoom = 1f
+    private var flash = false
     private var owner: LifecycleOwner? = null
     private var view: PreviewView? = null
     private var provider: ProcessCameraProvider? = null
@@ -129,7 +131,7 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
         val newCapture = ImageCapture.Builder()
             .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(fourByThree).build())
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-            .setFlashMode(ImageCapture.FLASH_MODE_OFF)
+            .setFlashMode(if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
             .setJpegQuality(95)
             .build()
 
@@ -160,6 +162,7 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
         }
         owner.lifecycle.addObserver(lifecycleObserver)
         applyExposure()
+        setZoom(zoom)
         ready.complete(Unit)
         statusListener?.invoke(CameraStatus.Running(lens))
     }
@@ -189,6 +192,23 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
         val range = state.exposureCompensationRange
         val index = clampExposure(exposure, range.lower, range.upper) ?: return
         watch(bound.cameraControl.setExposureCompensationIndex(index), "Exposure")
+    }
+
+    override fun setZoom(ratio: Float): Float {
+        checkMain()
+        zoom = ratio // remembered and applied again after every rebind
+        val bound = camera ?: return zoom
+        val range = bound.cameraInfo.zoomState.value
+        if (range != null) zoom = ratio.coerceIn(range.minZoomRatio, range.maxZoomRatio)
+        watch(bound.cameraControl.setZoomRatio(zoom), "Zoom")
+        return zoom
+    }
+
+    override fun setFlash(on: Boolean): Boolean {
+        checkMain()
+        flash = on && camera?.cameraInfo?.hasFlashUnit() != false
+        capture?.flashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        return flash
     }
 
     override fun focusAt(x: Float, y: Float) {
@@ -222,6 +242,8 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
         checkMain()
         if (lens == this.lens) return
         this.lens = lens
+        zoom = 1f
+        flash = false
         val o = owner ?: return
         val v = view ?: return
         bind(o, v)

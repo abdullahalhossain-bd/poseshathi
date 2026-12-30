@@ -46,6 +46,9 @@ class CameraChannel(
         when (call.method) {
             "start" -> reply(result) {
                 val view = previewView ?: return@reply result.error("NOT_READY", "Preview view not created yet", null)
+                // A new camera screen starts at 1x with the flash off.
+                camera.setZoom(1f)
+                camera.setFlash(false)
                 camera.bind(owner, view)
                 camera.awaitReady()
                 result.success(null)
@@ -63,6 +66,13 @@ class CameraChannel(
                 }
                 camera.switchLens(lens)
                 result.success(null)
+            }
+            "camera.zoom" -> reply(result) {
+                val ratio = requireNotNull(call.argument<Double>("ratio")) { "ratio required" }
+                result.success(camera.setZoom(ratio.toFloat()).toDouble())
+            }
+            "camera.flash" -> reply(result) {
+                result.success(camera.setFlash(requireNotNull(call.argument<Boolean>("on")) { "on required" }))
             }
             "camera.setExposure" -> reply(result) {
                 camera.setExposureCompensation(requireNotNull(call.argument<Int>("value")) { "value required" })

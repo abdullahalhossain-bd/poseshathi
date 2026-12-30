@@ -29,6 +29,12 @@ data class FrameMetrics(val sensorTimestampNs: Long, val conversionNs: Long, val
 
 /** Additions that leave the shared contract untouched. */
 interface ExtendedCameraController : CameraController {
+    /** Zooms to [ratio], limited to what the lens allows, and returns the ratio in use. */
+    fun setZoom(ratio: Float): Float
+
+    /** Turns the photo flash on or off. Returns whether it is now on; false if the lens has none. */
+    fun setFlash(on: Boolean): Boolean
+
     var statusListener: ((CameraStatus) -> Unit)?
     var metricsListener: ((FrameMetrics) -> Unit)?
     /** Suspends until the last bind() succeeds; throws CameraException if it fails. */

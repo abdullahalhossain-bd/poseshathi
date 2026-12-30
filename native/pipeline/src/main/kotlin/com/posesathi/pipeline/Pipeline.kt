@@ -76,13 +76,30 @@ object PoseCatalog {
 }
 
 /** Android-free glue between Vision results and the Coach session. Use from one thread. */
-class PosePipeline(target: PoseDefinition, strictness: Float = 0.5f, private val confidence: Boolean = false) {
+class PosePipeline(
+    target: PoseDefinition,
+    strictness: Float = 0.5f,
+    private val confidence: Boolean = false,
+    selfie: Boolean = false,
+    guideOnly: Boolean = false,
+    autoCapture: Boolean = true,
+) {
     private var aspect = 0.75f
-    private val session = CoachSession(AnglePoseMatcher { aspect }, target, CoachStateMachine(coachConfig(strictness)))
+    private val session = CoachSession(
+        AnglePoseMatcher { aspect }, target,
+        // Switched off, the hold never becomes long enough to capture.
+        CoachStateMachine(coachConfig(strictness).let { if (autoCapture) it else it.copy(holdMs = Long.MAX_VALUE) }),
+        PhotoCoach(selfie = selfie), guideOnly, autoMoment = autoCapture)
     private var plain: String? = null
     private var shown = ""
 
-    fun onResult(result: PoseFrameResult, width: Int, height: Int, light: FrameConditions = FrameConditions()): Update {
+    fun onResult(frame: PoseFrameResult, width: Int, height: Int, light: FrameConditions = FrameConditions()): Update {
+        // With nobody there the model can still guess points, even outside the picture. Without
+        // both shoulders or both hips clearly seen, treat the frame as empty.
+        val seen = frame.landmarks.size == 33 && listOf(11 to 12, 23 to 24).any { (a, b) ->
+            listOf(frame.landmarks[a], frame.landmarks[b]).all { it.visibility >= 0.5f && it.x in 0f..1f && it.y in 0f..1f }
+        }
+        val result = if (seen) frame else frame.copy(landmarks = emptyList())
         if (width > 0 && height > 0) aspect = width.toFloat() / height
         var out = session.onFrame(result, light)
         val state = out.state
