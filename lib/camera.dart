@@ -30,6 +30,7 @@ class _CameraState extends State<CameraScreen> {
   double ghostOpacity = .35;
   double ghostScale = 1;
   double exposure = 0;
+  final GlobalKey _previewKey = GlobalKey();
   late String lens = widget.selfie ? 'front' : 'back';
   Map<String, Object> get startArgs => {
     ...widget.pose.startArgs,
@@ -114,12 +115,15 @@ class _CameraState extends State<CameraScreen> {
     await Store.p.setBool('grid', grid);
   }
 
-  Future<void> _focusAt(TapUpDetails details, Size size) async {
-    if (size.width <= 0 || size.height <= 0) return;
+  Future<void> _focusAt(TapUpDetails details) async {
+    final render = _previewKey.currentContext?.findRenderObject();
+    if (render is! RenderBox || !render.hasSize) return;
+    final local = render.globalToLocal(details.globalPosition);
+    final size = render.size;
     try {
       await engine.focusAt(
-        (details.localPosition.dx / size.width).clamp(0.0, 1.0),
-        (details.localPosition.dy / size.height).clamp(0.0, 1.0),
+        (local.dx / size.width).clamp(0.0, 1.0),
+        (local.dy / size.height).clamp(0.0, 1.0),
       );
     } catch (e) {
       _fail(e);
@@ -245,8 +249,8 @@ class _CameraState extends State<CameraScreen> {
     return Scaffold(body: SafeArea(child: Stack(fit: StackFit.expand, children: [
       Center(child: AspectRatio(aspectRatio: ui.frameAspect, child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapUp: (details) => _focusAt(details, Size(ui.frameAspect, 1)),
-        child: Stack(fit: StackFit.expand, children: [
+        onTapUp: _focusAt,
+        child: Stack(key: _previewKey, fit: StackFit.expand, children: [
         widget.preview ?? AndroidView(viewType: 'posesathi/camera_preview',
             onPlatformViewCreated: (_) => engine.start(startArgs).catchError(_fail)),
         // ছায়াটা স্থির ফ্রেম নয়: যার ছবি উঠছে তার শরীরের মাপে ও জায়গায় বসে।
