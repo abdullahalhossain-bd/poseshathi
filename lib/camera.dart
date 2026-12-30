@@ -26,6 +26,7 @@ class _CameraState extends State<CameraScreen> {
   bool? allowed;
   double zoom = 1;
   bool flash = false;
+  bool torch = false;
   bool grid = Store.flag('grid');
   double ghostOpacity = .35;
   double ghostScale = 1;
@@ -88,6 +89,7 @@ class _CameraState extends State<CameraScreen> {
         lens = next;
         zoom = 1;
         flash = false;
+        torch = false;
       });
     } catch (e) {
       _fail(e);
@@ -111,6 +113,19 @@ class _CameraState extends State<CameraScreen> {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('এই ক্যামেরায় ফ্ল্যাশ নেই')));
       }
       setState(() => flash = on);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> _toggleTorch() async {
+    try {
+      final on = await engine.setTorch(!torch);
+      if (!mounted) return;
+      if (!torch && !on) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('এই ক্যামেরায় টর্চ নেই')));
+      }
+      setState(() => torch = on);
     } catch (e) {
       _fail(e);
     }
@@ -299,6 +314,8 @@ class _CameraState extends State<CameraScreen> {
       Positioned(left: 8, bottom: 32, child: Row(children: [
         IconButton(tooltip: 'ফ্ল্যাশ', onPressed: _toggleFlash, isSelected: flash,
             icon: Icon(flash ? Icons.flash_on : Icons.flash_off)),
+        IconButton(tooltip: 'টর্চ', onPressed: _toggleTorch, isSelected: torch,
+            icon: Icon(torch ? Icons.flashlight_on : Icons.flashlight_off)),
         IconButton(tooltip: 'গ্রিড লাইন', onPressed: _toggleGrid,
             icon: Icon(grid ? Icons.grid_on : Icons.grid_off)),
         IconButton(tooltip: 'ক্যামেরা ও পোজ সেটিংস', onPressed: _openCameraControls,
