@@ -51,9 +51,9 @@ class _CameraState extends State<CameraScreen> {
     final ev = Store.p.getDouble('cameraExposure');
     if (!mounted) return;
     setState(() {
-      ghostOpacity = (opacity ?? .35).clamp(.10, .90);
-      ghostScale = (scale ?? 1).clamp(.70, 1.30);
-      exposure = (ev ?? 0).clamp(-2, 2);
+      ghostOpacity = (opacity ?? .35).clamp(.10, .90).toDouble();
+      ghostScale = (scale ?? 1).clamp(.70, 1.30).toDouble();
+      exposure = (ev ?? 0).clamp(-4, 4).toDouble();
     });
   }
 
