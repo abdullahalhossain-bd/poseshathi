@@ -57,6 +57,12 @@ class Engine {
   /// ফ্ল্যাশ চালু হলে true; ক্যামেরায় ফ্ল্যাশ না থাকলে false।
   Future<bool> setFlash(bool on) async =>
       await _method.invokeMethod<bool>('camera.flash', {'on': on}) ?? false;
+  /// Exposure compensation uses the camera's supported integer EV steps.
+  Future<void> setExposure(int value) =>
+      _method.invokeMethod('camera.setExposure', {'value': value});
+  /// Focus at normalized preview coordinates (0..1).
+  Future<void> focusAt(double x, double y) =>
+      _method.invokeMethod('camera.focus', {'x': x, 'y': y});
   /// প্রতিটা ছবির {score, good, bad}, যে ক্রমে পাঠানো সেই ক্রমে।
   Future<String> suggest(List<String> paths) async =>
       (await _method.invokeMethod<String>('suggest', {'paths': paths}))!;
