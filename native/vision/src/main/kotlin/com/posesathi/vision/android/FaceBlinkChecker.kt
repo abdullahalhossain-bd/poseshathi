@@ -6,23 +6,28 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
-import com.posesathi.vision.core.ModelUnavailableException
-import java.io.IOException
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.MappedByteBuffer
+import java.nio.channels.FileChannel
 
 /**
  * Checks whether the person's eyes are closed in a single still photo, using MediaPipe's
- * Face Landmarker blendshapes (eyeBlinkLeft / eyeBlinkRight). Used only on already-captured
- * burst photos during the quality check (section 20.1's "চোখ বন্ধ?" gate), never on the
- * live preview, so it runs a handful of times per capture rather than every frame.
- *
- * Not verified on a real device or with the actual model file: this environment could not
- * download face_landmarker.task to test against (see fetch_model.sh), so the blendshape
- * threshold below is a starting guess, same spirit as PhotoCoach's PhotoThresholds.
+ * Face Landmarker blendshapes. This optional feature returns null when its model is unavailable.
  */
 class FaceBlinkChecker(context: Context, private val closedThreshold: Float = 0.6f) {
+    // Keep a direct mapped model buffer alive while MediaPipe holds native references to it.
+    private var modelBuffer: MappedByteBuffer? = null
     private val landmarker: FaceLandmarker? = try {
-        val base = BaseOptions.builder().setModelAssetPath(MODEL_ASSET).build()
-        checkModel(context, MODEL_ASSET)
+        val file = File(context.filesDir, "$MODEL_DIRECTORY/$MODEL_ASSET")
+        val base = if (file.isFile && file.length() > 0L) {
+            modelBuffer = RandomAccessFile(file, "r").channel.use { channel ->
+                channel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
+            }
+            BaseOptions.builder().setModelAssetBuffer(modelBuffer!!).build()
+        } else {
+            BaseOptions.builder().setModelAssetPath(MODEL_ASSET).build()
+        }
         FaceLandmarker.createFromOptions(
             context,
             FaceLandmarker.FaceLandmarkerOptions.builder()
@@ -32,39 +37,32 @@ class FaceBlinkChecker(context: Context, private val closedThreshold: Float = 0.
                 .setOutputFaceBlendshapes(true)
                 .build(),
         )
-    } catch (e: Exception) {
-        // Missing model or init failure: treat as "can't tell", never block capture on this alone.
+    } catch (_: Exception) {
+        // Missing optional model or init failure: report "can't tell", never block capture.
         null
     }
 
-    /**
-     * true = confidently closed, false = confidently open, null = no face found or checker
-     * unavailable. Callers should not penalise a shot for null — only for a confirmed true.
-     */
+    /** true = confidently closed, false = confidently open, null = unknown/unavailable. */
     fun eyesClosed(bitmap: Bitmap): Boolean? {
-        val landmarker = landmarker ?: return null
+        val task = landmarker ?: return null
         return try {
-            val result = landmarker.detect(BitmapImageBuilder(bitmap).build())
+            val result = task.detect(BitmapImageBuilder(bitmap).build())
             val shapes = result.faceBlendshapes().orElse(null)?.firstOrNull() ?: return null
             val left = shapes.firstOrNull { it.categoryName() == "eyeBlinkLeft" }?.score() ?: return null
             val right = shapes.firstOrNull { it.categoryName() == "eyeBlinkRight" }?.score() ?: return null
             left >= closedThreshold && right >= closedThreshold
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
 
-    fun close() = landmarker?.close()
-
-    private fun checkModel(context: Context, path: String) {
-        try {
-            context.assets.open(path).use { it.read() }
-        } catch (e: IOException) {
-            throw ModelUnavailableException("model asset '$path' is missing", e)
-        }
+    fun close() {
+        landmarker?.close()
+        modelBuffer = null
     }
 
     private companion object {
         const val MODEL_ASSET = "face_landmarker.task"
+        const val MODEL_DIRECTORY = "posesathi/models"
     }
 }

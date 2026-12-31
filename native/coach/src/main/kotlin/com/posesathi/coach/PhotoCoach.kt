@@ -23,7 +23,7 @@ data class FrameConditions(
 data class PhotoThresholds(
     val minFaceLuma: Float = 60f,
     val maxBacklightDifference: Float = 60f,
-    val maxTiltDeg: Float = 8f,
+    val maxTiltDeg: Float = 12f,
     val minBodyHeight: Float = 0.4f,
     /** How far the subject's centre may sit from the frame's horizontal middle, as a
      * fraction of frame width, before asking them to move. Centred, not rule-of-thirds:
@@ -36,8 +36,8 @@ data class PhotoThresholds(
      * returns for a background to count as "busy" and prompt a move. */
     val maxBackgroundClutter: Float = 45f,
     /** Untested guesses. A full-body shot works best with the phone near waist height and level. */
-    val maxFullBodyPitch: Float = 15f,
-    val maxHalfBodyPitch: Float = 20f,
+    val maxFullBodyPitch: Float = 25f,
+    val maxHalfBodyPitch: Float = 30f,
     val maxSelfiePitchUp: Float = 10f,
     val maxSelfiePitchDown: Float = 30f,
     /** Nose this far above the ears, as a share of the ear-to-ear width, reads as chin up. */
@@ -53,10 +53,22 @@ class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val
     fun advise(
         conditions: FrameConditions, landmarks: List<Landmark>, feet: List<Int> = listOf(27, 28),
         judgeFraming: Boolean = true,
-    ): String? {
-        val hint = check(conditions, landmarks, feet, judgeFraming) ?: return null
+    ): String? = problems(conditions, landmarks, feet, judgeFraming).firstOrNull()
+
+    /** Everything wrong with the frame, most important first. */
+    fun problems(
+        conditions: FrameConditions, landmarks: List<Landmark>, feet: List<Int> = listOf(27, 28),
+        judgeFraming: Boolean = true,
+    ): List<String> {
+        val person = landmarks.size == 33
+        val found = listOfNotNull(
+            light(conditions), height(conditions, feet), level(conditions),
+            if (person && judgeFraming) framing(landmarks, feet) else null,
+            if (person) chin(landmarks) else null,
+            if (person) background(conditions) else null,
+        )
         // A selfie has one person doing both jobs, so no role label.
-        return if (selfie) hint.substringAfter(": ") else hint
+        return if (selfie) found.map { it.substringAfter(": ") } else found
     }
 
     /** Live checklist: light, phone level, framing, background. Null means not measured yet. */
@@ -75,11 +87,6 @@ class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val
             conditions.backgroundClutter?.let { background(conditions) == null },
         )
     }
-
-    private fun check(conditions: FrameConditions, landmarks: List<Landmark>, feet: List<Int>, judgeFraming: Boolean): String? =
-        light(conditions) ?: height(conditions, feet) ?: level(conditions)
-            ?: if (landmarks.size != 33) null
-            else (if (judgeFraming) framing(landmarks, feet) else null) ?: chin(landmarks) ?: background(conditions)
 
     /** The phone's height cannot be measured, so it is guessed from how far the phone is tipped. */
     private fun height(conditions: FrameConditions, feet: List<Int>): String? {
@@ -128,7 +135,9 @@ class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val
         // Elbow in the picture but its wrist past the edge: the hand is cut off.
         if (listOf(13 to 15, 14 to 16).any { (elbow, wrist) ->
                 landmarks[elbow].visibility >= MIN_VISIBILITY && landmarks[elbow].x in 0f..1f &&
-                    (landmarks[wrist].x !in 0.01f..0.99f || landmarks[wrist].y > 0.99f)
+                    landmarks[wrist].visibility >= MIN_VISIBILITY &&
+                    // In a waist-up shot hands hanging below the frame are normal.
+                    (landmarks[wrist].x !in 0.01f..0.99f || (feet.isNotEmpty() && landmarks[wrist].y > 0.99f))
             }
         ) return Hints.HAND_CUT
         val ankles = listOf(landmarks[27], landmarks[28])

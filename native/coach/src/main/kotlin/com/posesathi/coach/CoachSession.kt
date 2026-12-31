@@ -27,6 +27,7 @@ class CoachSession(
     /** Lets a guide-only shot capture by itself once the person holds still. */
     private val autoMoment: Boolean = false,
     private val stillness: Stillness = Stillness(),
+    private val governor: HintGovernor = HintGovernor(),
 ) {
     private val feet = target.limbs.map { it.to }.filter { it == 27 || it == 28 }
 
@@ -37,7 +38,8 @@ class CoachSession(
         if (phase != SessionPhase.COACHING) return CoachOutput(CoachState.Capturing, phase, null, false)
         // The reference photo decides the framing of a guide-only shot, which may well be half-body.
         val needed = if (guideOnly) emptyList() else feet
-        val advice = photoCoach.advise(conditions, frame.landmarks, needed, !guideOnly)
+        val advice = governor.choose(
+            photoCoach.problems(conditions, frame.landmarks, needed, !guideOnly), frame.timestampMs)
         val checks = photoCoach.checklist(conditions, frame.landmarks, needed, !guideOnly)
         if (advice != null) {
             stillness.reset()
@@ -84,6 +86,7 @@ class CoachSession(
     fun restart() {
         machine.reset()
         stillness.reset()
+        governor.restart()
         phase = SessionPhase.COACHING
     }
 }

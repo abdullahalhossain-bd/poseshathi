@@ -11,6 +11,8 @@ class PoseUiState {
     this.scorePercent,
     this.frameAspect = 0.75,
     this.checks = const [],
+    this.roll,
+    this.pitch,
   });
 
   final String state; // searching | aligning | holding | capturing
@@ -19,6 +21,9 @@ class PoseUiState {
   final int? scorePercent;
   final double frameAspect;
   final List<bool?> checks; // আলো, ফোন সোজা, ফ্রেমিং, ব্যাকগ্রাউন্ড; null = এখনো মাপা হয়নি
+
+  final double? roll; // ফোন কত ডিগ্রি কাত
+  final double? pitch; // ক্যামেরা কত ডিগ্রি নিচে তাক করা; ওপরে হলে ঋণাত্মক
 
   factory PoseUiState.fromJson(Map<String, dynamic> json) => PoseUiState(
         state: json['state'] as String,
@@ -30,6 +35,8 @@ class PoseUiState {
         scorePercent: json['scorePercent'] as int?,
         frameAspect: (json['frameAspect'] as num?)?.toDouble() ?? 0.75,
         checks: (json['checks'] as List?)?.cast<bool?>() ?? const [],
+        roll: (json['roll'] as num?)?.toDouble(),
+        pitch: (json['pitch'] as num?)?.toDouble(),
       );
 }
 
@@ -57,6 +64,15 @@ class Engine {
   /// ফ্ল্যাশ চালু হলে true; ক্যামেরায় ফ্ল্যাশ না থাকলে false।
   Future<bool> setFlash(bool on) async =>
       await _method.invokeMethod<bool>('camera.flash', {'on': on}) ?? false;
+  /// Enables continuous torch illumination (not the still-photo flash).
+  Future<bool> setTorch(bool on) async =>
+      await _method.invokeMethod<bool>('camera.torch', {'on': on}) ?? false;
+  /// Exposure compensation uses the camera's supported integer EV steps.
+  Future<void> setExposure(int value) =>
+      _method.invokeMethod('camera.setExposure', {'value': value});
+  /// Focus at normalized preview coordinates (0..1).
+  Future<void> focusAt(double x, double y) =>
+      _method.invokeMethod('camera.focus', {'x': x, 'y': y});
   /// প্রতিটা ছবির {score, good, bad}, যে ক্রমে পাঠানো সেই ক্রমে।
   Future<String> suggest(List<String> paths) async =>
       (await _method.invokeMethod<String>('suggest', {'paths': paths}))!;

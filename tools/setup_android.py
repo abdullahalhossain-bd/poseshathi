@@ -67,6 +67,13 @@ dependencies {{
                        'android:maxSdkVersion="28" />\n    <application')
         manifest.write_text(text.replace("<application", permissions, 1))
 
+    # The offline model manager downloads over the network. Flutter only adds this
+    # permission to debug builds, so a release build needs it here.
+    text = manifest.read_text()
+    if "android.permission.INTERNET" not in text:
+        manifest.write_text(text.replace(
+            "<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1))
+
     text = manifest.read_text()
     if "TTS_SERVICE" not in text:
         manifest.write_text(text.replace("<application", '<queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>\n    <application', 1))

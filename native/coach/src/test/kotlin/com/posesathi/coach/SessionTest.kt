@@ -108,7 +108,7 @@ class FramingTest {
         fun at(down: Float) = FrameConditions(tiltDeg = 0f, pitchDownDeg = down)
         org.junit.Assert.assertNull(coach.advise(at(5f), body()))
         org.junit.Assert.assertEquals(Hints.LOWER_TO_WAIST, coach.advise(at(40f), body()))
-        org.junit.Assert.assertEquals(Hints.RAISE_TO_WAIST, coach.advise(at(-25f), body()))
+        org.junit.Assert.assertEquals(Hints.RAISE_TO_WAIST, coach.advise(at(-35f), body()))
         org.junit.Assert.assertEquals(Hints.LOWER_TO_CHEST, coach.advise(at(40f), body(), feet = emptyList()))
         org.junit.Assert.assertEquals(Hints.SELFIE_HIGHER, PhotoCoach(selfie = true).advise(at(-20f), body()))
         org.junit.Assert.assertEquals(false, coach.checklist(at(40f), body())[1])

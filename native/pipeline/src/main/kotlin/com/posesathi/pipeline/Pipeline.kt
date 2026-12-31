@@ -19,9 +19,6 @@ fun encourage(hint: String, score: Float?): String = when {
     else -> "প্রায় হয়ে গেছে! $hint"
 }
 
-/** The arm limbs only, for a waist-up shot. */
-fun PoseDefinition.upperBody() = PoseDefinition(id, limbs.filter { it.to <= 16 })
-
 object PoseCatalog {
     private val limbNames = mapOf(
         (11 to 13) to "left_upper_arm", (12 to 14) to "right_upper_arm",
@@ -113,7 +110,10 @@ class PosePipeline(
             out = out.copy(state = CoachState.Aligning(shown))
         } else plain = null
         // frameAspect is an extra field so the UI can letterbox the overlay like the preview.
-        val json = UiStateJson.encode(out, result.landmarks).dropLast(1) + ",\"frameAspect\":$aspect}"
+        // roll and pitch let the UI show the phone's lean while the person corrects it.
+        val lean = listOfNotNull(light.tiltDeg?.let { "\"roll\":$it" }, light.pitchDownDeg?.let { "\"pitch\":$it" })
+            .joinToString("") { ",$it" }
+        val json = UiStateJson.encode(out, result.landmarks).dropLast(1) + ",\"frameAspect\":$aspect$lean}"
         return Update(json, out.startCapture)
     }
 

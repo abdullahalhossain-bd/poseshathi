@@ -46,7 +46,13 @@ class TiltSensor(context: Context) : SensorEventListener {
         val y = event.values[1]
         // Portrait hold: y carries most of gravity when level; x grows as the phone leans
         // to one side. atan2 keeps the sign (which side) and stays defined near y = 0.
-        degrees = Math.toDegrees(atan2(x.toDouble(), y.toDouble())).toFloat()
+        // Measured from the nearest upright or sideways hold, so turning the phone is not "tilted".
+        // With the phone close to flat there is no horizon to judge.
+        val roll = Math.toDegrees(atan2(x.toDouble(), y.toDouble())).toFloat()
+        degrees = if (hypot(x, y) < 4f) null else {
+            val off = roll - 90f * Math.round(roll / 90f)
+            degrees?.let { it * 0.8f + off * 0.2f } ?: off
+        }
         // The back camera looks along -z, so gravity on +z means it is tipped downwards.
         val z = event.values[2]
         val now = Math.toDegrees(atan2(z.toDouble(), hypot(x.toDouble(), y.toDouble()))).toFloat()

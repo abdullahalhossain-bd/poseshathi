@@ -14,6 +14,12 @@ data class PoseDefinition(val id: String, val limbs: List<Limb>) {
         }
     }
 
+    /** Restricts matching to visible arm segments for waist-up framing. */
+    fun upperBody(): PoseDefinition {
+        val arms = limbs.filter { it.from in 11..16 && it.to in 11..16 }
+        return if (arms.isEmpty()) this else copy(limbs = arms)
+    }
+
     /** Left/right flipped version of the pose. */
     fun mirrored(): PoseDefinition = copy(limbs = limbs.map {
         var deg = 180f - it.targetDeg
