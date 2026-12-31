@@ -11,13 +11,13 @@ enum Move { level, lower, raise, faceDown, panLeft, panRight, back, closer, asid
 Move? moveFor(String? hint) {
   if (hint == null) return null;
   bool has(String s) => hint.contains(s);
-  if (has('নামিয়ে') || has('নিচে নামান') && !has('ফোনের মুখ')) return Move.lower;
-  if (has('উচ্চতায় তুলে') || has('ওপরে তুলুন')) return Move.raise;
+  if (has('নামিয়ে') || has('নিচু হয়ে বসুন') || (has('নিচে নামান') && !has('ফোনের মুখ'))) return Move.lower;
+  if (has('উচ্চতায় তুলে') || has('ওপরে তুলুন') || has('ওপরে তাক করুন')) return Move.raise;
   if (has('ফোনের মুখ')) return Move.faceDown;
   if (has('সোজা করে')) return Move.level;
   if (has('বামে ঘোরান')) return Move.panLeft;
   if (has('ডানে ঘোরান')) return Move.panRight;
-  if (has('পিছিয়ে')) return Move.back;
+  if (has('পিছিয়ে') || has('পেছনে যান') || has('পুরো বাইক')) return Move.back;
   if (has('কাছে')) return Move.closer;
   if (has('মুখ একটু নিচু')) return Move.chin;
   if (has('আলো')) return Move.turn;
@@ -80,7 +80,7 @@ class _CoachAnimState extends State<CoachAnim> {
 
   bool _fixed(Move m) => switch (m) {
     Move.level => _rollOk,
-    Move.lower || Move.raise => _pitchOk,
+    Move.lower || Move.raise => _pitchOk && widget.ui.overlayPoints.isNotEmpty,
     // বাকিগুলোর মাপ এখানে নেই; ছবিতে কেউ থাকলে ঠিক হয়েছে ধরা হয়।
     _ => widget.ui.overlayPoints.isNotEmpty,
   };

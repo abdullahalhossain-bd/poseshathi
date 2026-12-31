@@ -31,6 +31,7 @@ class _CameraState extends State<CameraScreen> {
   bool flash = false;
   bool torch = false;
   bool grid = Store.flag('grid');
+  bool lowAngle = Store.flag('lowAngle');
   double ghostOpacity = .35;
   double ghostScale = 1;
   double exposure = 0;
@@ -40,6 +41,7 @@ class _CameraState extends State<CameraScreen> {
     ...widget.pose.startArgs,
     if (widget.selfie) 'lens': 'front',
     if (widget.selfie) 'guideOnly': true,
+    'lowAngle': lowAngle,
   };
 
   @override
@@ -139,6 +141,24 @@ class _CameraState extends State<CameraScreen> {
     await Store.p.setBool('grid', grid);
   }
 
+  Future<void> _toggleLowAngle() async {
+    if (busy) return;
+    busy = true;
+    setState(() => lowAngle = !lowAngle);
+    try {
+      await Store.p.setBool('lowAngle', lowAngle);
+      if (allowed == true && mounted) {
+        await engine.stop();
+        await _startEngine();
+        await engine.restart();
+      }
+    } catch (e) {
+      _fail(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   Future<void> _focusAt(TapUpDetails details) async {
     final render = _previewKey.currentContext?.findRenderObject();
     if (render is! RenderBox || !render.hasSize) return;
@@ -226,9 +246,14 @@ class _CameraState extends State<CameraScreen> {
       SystemSound.play(SystemSoundType.click);
       if (!mounted || shots.isEmpty) return;
       tts?.stop();
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewScreen(engine, shots)));
+      // Pause live camera/vision while ReviewScreen runs offline analysis to avoid OOM/thread contention.
+      await engine.stop();
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewScreen(engine, shots, halfBody: widget.pose.half, lowAngle: lowAngle, selfie: widget.selfie)));
+      if (!mounted) return;
       spoken = null;
       said.clear();
+      await _startEngine();
       await engine.restart();
     } catch (e) {
       _fail(e);
@@ -248,7 +273,7 @@ class _CameraState extends State<CameraScreen> {
   Widget _ghost(Size size) {
     // নিজের ছবির পোজ: ছবির রেখাটাই ফ্রেম, সবসময় দেখা যায়।
     final frame = photoFrame(widget.pose);
-    if (frame != null) return SizedBox.expand(child: Opacity(opacity: (ghostOpacity / .35).clamp(0.0, 1.0).toDouble(), child: Transform.scale(scale: ghostScale, child: frame)));
+    if (frame != null) return SizedBox.expand(child: Opacity(opacity: ghostOpacity.clamp(0.0, 1.0).toDouble(), child: Transform.scale(scale: ghostScale, child: frame)));
     final rect = ghostRect(widget.pose, ui.overlayPoints, size, lens == 'front');
     // কেউ সামনে না থাকলেও হালকা ছায়া থাকে; মানুষ পেলে তার শরীরে গিয়ে বসে।
     // সেলফিতে পুরো শরীরের ছায়া কাজে লাগে না, কোণার ছোট পোজটাই যথেষ্ট।
@@ -325,6 +350,14 @@ class _CameraState extends State<CameraScreen> {
             ])),
           Text(error ?? ui.hintText ?? (ready ? (Store.flag('autoCapture', true) ? 'স্থির থাকুন, ছবি উঠছে' : 'ঠিক আছে, বোতাম চাপুন') : widget.selfie ? 'মুখ ফ্রেমে রেখে বোতাম চাপুন' : widget.pose.guideOnly ? 'রেখার সাথে মিলিয়ে দাঁড়িয়ে বোতাম চাপুন' : 'ফ্রেমের মধ্যে আসুন'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         ])))),
+      if (lowAngle && !widget.selfie) Positioned(
+        top: 100, left: 64, right: 136,
+        child: IgnorePointer(child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: elevated.withOpacity(.82), borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: accent, width: 1)),
+          child: const Text('বাইক ও চাকা ফ্রেমে রাখুন (লো-অ্যাঙ্গেল)',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: ink))))),
       // নিচে রাখলে শাটার বোতাম ঢেকে যায়, তাই ওপরে।
       Positioned(left: 8, top: 52, child: Row(children: [
         IconButton(tooltip: 'ফ্ল্যাশ', onPressed: _toggleFlash, isSelected: flash,
@@ -333,6 +366,12 @@ class _CameraState extends State<CameraScreen> {
             icon: Icon(torch ? Icons.flashlight_on : Icons.flashlight_off)),
         IconButton(tooltip: 'গ্রিড লাইন', onPressed: _toggleGrid,
             icon: Icon(grid ? Icons.grid_on : Icons.grid_off)),
+        if (!widget.selfie) IconButton(
+            tooltip: 'বাইক / লো-অ্যাঙ্গেল মোড',
+            onPressed: _toggleLowAngle,
+            isSelected: lowAngle,
+            color: lowAngle ? accent : null,
+            icon: const Icon(Icons.two_wheeler)),
         IconButton(tooltip: 'ক্যামেরা ও পোজ সেটিংস', onPressed: _openCameraControls,
             icon: const Icon(Icons.tune)),
       ])),
@@ -375,9 +414,10 @@ class Dots extends CustomPainter {
   final Color color;
   @override
   void paint(Canvas canvas, Size s) {
+    final paint = Paint()..color = color;
     for (final p in points) {
       if (p.dx < 0 || p.dx > 1 || p.dy < 0 || p.dy > 1) continue; // ছবির বাইরের পয়েন্ট
-      canvas.drawCircle(Offset((mirror ? 1 - p.dx : p.dx) * s.width, p.dy * s.height), 4, Paint()..color = color);
+      canvas.drawCircle(Offset((mirror ? 1 - p.dx : p.dx) * s.width, p.dy * s.height), 4, paint);
     }
   }
   @override

@@ -11,9 +11,19 @@ import 'report.dart';
 import 'suggest.dart';
 
 class ReviewScreen extends StatefulWidget {
-  const ReviewScreen(this.engine, this.shots, {super.key});
+  const ReviewScreen(
+    this.engine,
+    this.shots, {
+    super.key,
+    this.halfBody = false,
+    this.lowAngle = false,
+    this.selfie = false,
+  });
   final Engine engine;
   final List<String> shots; // প্রথমটি সেরা
+  final bool halfBody;
+  final bool lowAngle;
+  final bool selfie;
   @override
   State<ReviewScreen> createState() => _ReviewState();
 }
@@ -28,8 +38,13 @@ class _ReviewState extends State<ReviewScreen> {
   @override
   void initState() {
     super.initState();
-    check();
-    if (Store.flag('suggest', true)) suggest();
+    _initChecks();
+  }
+
+  Future<void> _initChecks() async {
+    // Run sequentially so extractPose and suggest do not compete for MediaPipe/RAM on low-memory devices.
+    await check();
+    if (mounted && Store.flag('suggest', true)) await suggest();
   }
 
   Future<void> suggest() async {
@@ -55,7 +70,7 @@ class _ReviewState extends State<ReviewScreen> {
     String result;
     try {
       final data = jsonDecode(await widget.engine.extractPose(path)) as Map<String, dynamic>;
-      final found = photoProblems(data['points'] as List, (data['aspect'] as num).toDouble());
+      final found = photoProblems(data['points'] as List, (data['aspect'] as num).toDouble(), halfBody: widget.halfBody, lowAngle: widget.lowAngle, selfie: widget.selfie);
       result = found.isEmpty ? '✓ বড় কোনো ভুল ধরা পড়েনি' : found.map((p) => '• $p').join('\n');
     } catch (_) {
       result = 'শরীর যথেষ্ট দেখা যায়নি, তাই যাচাই করা গেল না';

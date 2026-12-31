@@ -46,11 +46,11 @@ class CameraChannel(
         when (call.method) {
             "start" -> reply(result) {
                 val view = previewView ?: return@reply result.error("NOT_READY", "Preview view not created yet", null)
-                // A new camera screen starts at 1x with the flash off.
-                camera.setZoom(1f)
-                camera.setFlash(false)
                 camera.bind(owner, view)
                 camera.awaitReady()
+                // A new camera screen starts at 1x with the flash and torch off.
+                camera.setZoom(1f)
+                camera.setFlash(false)
                 camera.setTorch(false)
                 result.success(null)
             }

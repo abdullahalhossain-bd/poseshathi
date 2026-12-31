@@ -52,7 +52,7 @@ flutter {
 android {
     compileSdk = 36
     defaultConfig { minSdk = 24 }
-    androidResources { noCompress += "task" }
+    androidResources { noCompress += listOf("task", "tflite") }
 }
 
 dependencies {

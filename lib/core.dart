@@ -36,13 +36,14 @@ class Pose {
     'half': half,
     'guideOnly': guideOnly,
     if (data != null) 'limbs': data!['limbs'] as Object,
+    if (data?['headArm'] != null) 'headArm': data!['headArm'] as Object,
     'strictness': Store.p.getDouble('strictness') ?? .5,
     'confidence': Store.flag('confidence', true),
     'autoCapture': Store.flag('autoCapture', true),
   };
   final int id;
   final String asset, tag;
-  String get name => data == null ? 'পোজ $id' : 'আমার পোজ';
+  String get name => data == null ? '${_poseLabels[(id - 1) % _poseLabels.length]} $id' : 'আমার পোজ';
   /// রেফারেন্স ছবির মাপ, কোমরের মাঝখান আর কাঁধ থেকে কোমরের দূরত্ব।
   ({Size size, Offset hips, double torso})? get reference {
     // অ্যাপের SVG গুলোর viewBox 200x440, কাঁধ y=105, কোমর y=232।
@@ -56,9 +57,13 @@ class Pose {
     return torso > 0 ? (size: size, hips: hips, torso: torso) : null;
   }
 
-  Widget figure({double opacity = 1}) => Opacity(opacity: opacity, child: data == null
-      ? (half ? _upper() : SvgPicture.asset(asset, semanticsLabel: name))
-      : Center(child: AspectRatio(aspectRatio: (data!['aspect'] as num).toDouble(), child: _custom())));
+  Widget figure({double opacity = 1}) {
+    final rawAspect = (data?['aspect'] as num?)?.toDouble();
+    final safeAspect = (rawAspect != null && rawAspect.isFinite && rawAspect > 0) ? rawAspect : 0.75;
+    return Opacity(opacity: opacity, child: data == null
+        ? (half ? _upper() : SvgPicture.asset(asset, semanticsLabel: name))
+        : Center(child: AspectRatio(aspectRatio: safeAspect, child: _custom())));
+  }
 
   /// পুরো পোজের ওপরের অংশটুকু।
   Widget _upper() => Center(child: AspectRatio(aspectRatio: 200 / 250, child: FittedBox(
@@ -68,9 +73,20 @@ class Pose {
   /// আসল ছবি থাকলে সেটাই, না থাকলে (আগে সেভ করা পোজ) পয়েন্টের রেখা।
   Widget _custom() {
     final path = data!['image'] as String?;
-    return path != null && File(path).existsSync()
-        ? Image.file(File(path), fit: BoxFit.cover, semanticLabel: name)
-        : CustomPaint(painter: Outline(data!['points'] as List));
+    if (path != null && File(path).existsSync()) {
+      return Image.file(
+        File(path),
+        fit: BoxFit.cover,
+        semanticLabel: name,
+        errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.accessibility_new, color: muted, size: 40)),
+      );
+    }
+    final points = data!['points'] as List?;
+    final hasAnyPoint = points != null && points.any((p) => p != null);
+    if (!hasAnyPoint) {
+      return const Center(child: Icon(Icons.accessibility_new, color: muted, size: 40));
+    }
+    return CustomPaint(painter: Outline(points));
   }
 }
 
@@ -93,8 +109,9 @@ Widget? photoFrame(Pose pose) {
   bool there(String? path) => path != null && File(path).existsSync();
   final line = pose.data?['outline'] as String?;
   final photo = pose.data?['image'] as String?;
-  if (there(line)) return Opacity(opacity: .85, child: Image.file(File(line!), fit: BoxFit.cover));
-  if (there(photo)) return Opacity(opacity: .3, child: Image.file(File(photo!), fit: BoxFit.cover));
+  // Use BoxFit.contain so square (1:1) or non-4:3 reference photos never zoom/crop on the 4:3 camera preview.
+  if (there(line)) return Opacity(opacity: .85, child: Image.file(File(line!), fit: BoxFit.contain));
+  if (there(photo)) return Opacity(opacity: .3, child: Image.file(File(photo!), fit: BoxFit.contain));
   return null;
 }
 
@@ -106,6 +123,7 @@ Future<void> deletePoseImage(String json) async {
 }
 
 const _files = ['komore-hat', 'matha-chhoa', 'hat-bhaj', 'khola-hat', 'chibuke-hat', 'soja', 'dui-hat-upore'];
+const _poseLabels = ['কোমরে হাত', 'মাথা ছোঁয়া', 'হাত ভাঁজ', 'খোলা হাত', 'চিবুকে হাত', 'সোজা দাঁড়ানো', 'দুই হাত উপরে'];
 const tags = ['ঈদ', 'বৈশাখ', 'বিয়ে'];
 // খসড়া পোজ ও ট্যাগ; আসল লাইব্রেরি এলে বদলাবে।
 final poses = List.generate(20, (i) => Pose(i + 1,
@@ -148,4 +166,4 @@ class Store {
 
 Widget photo(String? path) => path != null && File(path).existsSync()
     ? Image.file(File(path), fit: BoxFit.cover)
-    : const ColoredBox(color: elevated, child: Center(child: Text('ডেমো: ছবি নেই')));
+    : const ColoredBox(color: elevated, child: Center(child: Text('ছবি নেই')));

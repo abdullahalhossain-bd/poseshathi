@@ -60,6 +60,18 @@ const modelCatalog = <ModelCatalogEntry>[
     source: 'Google AI Edge / MediaPipe',
     minimumRamMb: 2048,
   ),
+  ModelCatalogEntry(
+    id: 'hand-landmarks',
+    name: 'হাত ও আঙুলের ভঙ্গি শনাক্তকরণ',
+    description: 'চুলে হাত, কপালে হাত বা আঙুলের সূক্ষ্ম ভঙ্গি আরও ভালোভাবে ধরতে সাহায্য করে।',
+    fileName: 'hand_landmarker.task',
+    url: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+    version: 1,
+    sha256: 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1',
+    license: 'Apache-2.0 · MediaPipe model',
+    source: 'Google AI Edge / MediaPipe',
+    minimumRamMb: 2048,
+  ),
 ];
 
 class ModelDownloadQuote {

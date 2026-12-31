@@ -28,14 +28,14 @@ object PoseCatalog {
     )
 
     /** Rows of [from, to, degrees] saved by the app; null if they do not make a usable pose. */
-    fun custom(rows: List<List<Number>>): PoseDefinition? {
+    fun custom(rows: List<List<Number>>, headArm: HeadArmMeta? = null): PoseDefinition? {
         val limbs = rows.mapNotNull { row ->
             if (row.size != 3 || !row[2].toFloat().isFinite()) return@mapNotNull null
             val from = row[0].toInt()
             val to = row[1].toInt()
             limbNames[from to to]?.let { Limb(it, from, to, row[2].toFloat()) }
         }
-        return if (limbs.size < 4) null else PoseDefinition("custom", limbs)
+        return if (limbs.size < 4) null else PoseDefinition("custom", limbs, headArm)
     }
 
     // Same points as assets/poses/*.svg, so the coach scores the outline the user sees.
@@ -84,13 +84,14 @@ class PosePipeline(
     guideOnly: Boolean = false,
     autoCapture: Boolean = true,
     halfBody: Boolean = false,
+    lowAngle: Boolean = false,
 ) {
     private var aspect = 0.75f
     private val session = CoachSession(
         AnglePoseMatcher { aspect }, target,
         // Switched off, the hold never becomes long enough to capture.
         CoachStateMachine(coachConfig(strictness).let { if (autoCapture) it else it.copy(holdMs = Long.MAX_VALUE) }),
-        PhotoCoach(selfie = selfie, halfBody = halfBody), guideOnly, autoMoment = autoCapture)
+        PhotoCoach(selfie = selfie, halfBody = halfBody, lowAngle = lowAngle), guideOnly, autoMoment = autoCapture)
     private var plain: String? = null
     private var shown = ""
 
@@ -146,11 +147,20 @@ fun measureLight(width: Int, height: Int, argb: (Int, Int) -> Int, landmarks: Li
         return if (n == 0) null else sum / n
     }
     val nose = landmarks.firstOrNull()?.takeIf { it.visibility >= 0.5f && it.x in 0f..1f && it.y in 0f..1f }
-    val face = nose?.let {
-        val cx = (it.x * width).toInt()
-        val cy = (it.y * height).toInt()
-        val half = maxOf(1, width * 15 / 200)
-        mean(cx - half, cy - half, cx + half, cy + half)
+    val half = maxOf(1, width * 15 / 200)
+    val face = when {
+        nose != null -> {
+            val cx = (nose.x * width).toInt()
+            val cy = (nose.y * height).toInt()
+            mean(cx - half, cy - half, cx + half, cy + half)
+        }
+        // Fallback when face is covered or looking down: sample upper-torso / head zone from shoulders.
+        landmarks.size == 33 && landmarks[11].visibility >= 0.5f && landmarks[12].visibility >= 0.5f -> {
+            val cx = (((landmarks[11].x + landmarks[12].x) / 2f) * width).toInt()
+            val cy = ((((landmarks[11].y + landmarks[12].y) / 2f) - 0.08f).coerceIn(0f, 1f) * height).toInt()
+            mean(cx - half, cy - half, cx + half, cy + half)
+        }
+        else -> mean(width / 3, height / 5, width * 2 / 3, height / 2)
     }
     return FrameConditions(faceLuma = face, backgroundLuma = mean(0, 0, width, height))
 }

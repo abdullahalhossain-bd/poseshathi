@@ -29,7 +29,39 @@ class AnglePoseMatcher(private val imageAspect: () -> Float) : PoseMatcher {
         }
         val total = target.limbs.sumOf { it.weight.toDouble() }.toFloat()
         if (used < total * MIN_COVERAGE) return NONE
-        return MatchResult((100f * (1f - error / used / 90f)).coerceIn(0f, 100f), worst)
+        var baseScore = (100f * (1f - error / used / 90f)).coerceIn(0f, 100f)
+        val want = target.headArm
+        if (want != null) {
+            val got = HeadArmMeta.fromLandmarks(landmarks, aspect)
+            if (got != null) {
+                var penalty = 0f
+                var worstExtra: String? = null
+                var worstExtraAmt = 0f
+                fun check(delta: Float, threshold: Float, hintKey: String) {
+                    val over = (delta - threshold).coerceAtLeast(0f)
+                    if (over > 0f) {
+                        val pts = (over * 22f).coerceAtMost(20f)
+                        penalty += pts
+                        if (pts > worstExtraAmt) { worstExtraAmt = pts; worstExtra = hintKey }
+                    }
+                }
+                if (want.leftWristToHead != null && got.leftWristToHead != null) {
+                    check(abs(got.leftWristToHead - want.leftWristToHead), 0.35f, "left_hand_head")
+                }
+                if (want.rightWristToHead != null && got.rightWristToHead != null) {
+                    check(abs(got.rightWristToHead - want.rightWristToHead), 0.35f, "right_hand_head")
+                }
+                if (want.headPitchRatio != null && got.headPitchRatio != null) {
+                    val diff = got.headPitchRatio - want.headPitchRatio
+                    if (abs(diff) > 0.25f) {
+                        check(abs(diff), 0.25f, if (diff < 0f) "head_down" else "head_up")
+                    }
+                }
+                baseScore = (baseScore - penalty).coerceIn(0f, 100f)
+                if (worstExtra != null && worstExtraAmt >= 10f) worst = worstExtra
+            }
+        }
+        return MatchResult(baseScore, worst)
     }
 
     private companion object {

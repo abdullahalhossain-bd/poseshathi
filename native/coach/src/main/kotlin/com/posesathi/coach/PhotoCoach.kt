@@ -48,6 +48,8 @@ data class PhotoThresholds(
 class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val selfie: Boolean = false,
     /** A waist-up shot was asked for, so feet in the picture mean the phone is too far. */
     private val halfBody: Boolean = false,
+    /** Low-angle motorcycle/full-vehicle shot: phone held lower looking slightly up, farther back. */
+    private val lowAngle: Boolean = false,
 ) {
     /** [feet] lists the ankle landmarks the pose needs; empty for upper-body poses. */
     fun advise(
@@ -94,6 +96,11 @@ class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val
         if (selfie) return when {
             down < -t.maxSelfiePitchUp -> Hints.SELFIE_HIGHER
             down > t.maxSelfiePitchDown -> Hints.SELFIE_LOWER
+            else -> null
+        }
+        if (lowAngle && !selfie) return when {
+            down > 5f -> Hints.BIKE_CROUCH
+            down < -25f -> Hints.TILT_DOWN
             else -> null
         }
         val fullBody = feet.isNotEmpty()
@@ -144,11 +151,15 @@ class PhotoCoach(private val t: PhotoThresholds = PhotoThresholds(), private val
         // Hips seen but an ankle unseen or at the bottom edge: the feet are out of the picture.
         val hipsSeen = listOf(landmarks[23], landmarks[24]).all { it.visibility >= MIN_VISIBILITY }
         if (halfBody && ankles.all { it.visibility >= MIN_VISIBILITY && it.y in 0f..1f }) return Hints.HALF_CLOSER
-        if (hipsSeen && feet.any { landmarks[it].visibility < MIN_VISIBILITY || landmarks[it].y > 0.98f }) return Hints.FEET_CUT
+        if (hipsSeen && feet.any { landmarks[it].visibility < MIN_VISIBILITY || landmarks[it].y > (if (lowAngle) 0.95f else 0.98f) }) {
+            return if (lowAngle) Hints.BIKE_STEP_BACK else Hints.FEET_CUT
+        }
+        val minHeight = if (lowAngle) 0.25f else t.minBodyHeight
         if (ankles.all { it.visibility >= MIN_VISIBILITY } && nose.visibility >= MIN_VISIBILITY &&
-            ankles.maxOf { it.y } - nose.y < t.minBodyHeight
+            ankles.maxOf { it.y } - nose.y < minHeight
         ) return Hints.COME_CLOSER
-        if (nose.visibility >= MIN_VISIBILITY && nose.y > t.maxNoseY) return Hints.TILT_DOWN
+        val noseLimit = if (lowAngle) 0.55f else t.maxNoseY
+        if (nose.visibility >= MIN_VISIBILITY && nose.y > noseLimit) return Hints.TILT_DOWN
         if (nose.visibility >= MIN_VISIBILITY) {
             val offset = nose.x - 0.5f // normalised: 0 = left edge, 1 = right edge
             // Subject on the right of the frame: the rear camera turns right to centre them.

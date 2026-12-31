@@ -52,7 +52,10 @@ class CoachSession(
                 phase = SessionPhase.CAPTURING
                 return CoachOutput(CoachState.Capturing, phase, null, true, checks)
             }
-            val waiting = frame.landmarks.size == 33 && frame.landmarks[0].visibility >= 0.5f
+            val waiting = frame.landmarks.size == 33 &&
+                frame.landmarks[0].visibility >= 0.5f &&
+                frame.landmarks[11].visibility >= 0.5f &&
+                frame.landmarks[12].visibility >= 0.5f
             return CoachOutput(if (waiting) CoachState.Holding else CoachState.Searching, phase, null, false, checks)
         }
         val match = matcher.score(frame.landmarks, target)

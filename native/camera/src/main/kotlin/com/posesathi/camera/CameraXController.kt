@@ -270,6 +270,8 @@ class CameraXController(context: Context, initialLens: Lens = Lens.BACK) : Exten
             val saved = mutableListOf<Uri>()
             try {
                 runBurst(count) {
+                    // Small spacing keeps burst thumbnails from being identical when the subject is still.
+                    if (saved.isNotEmpty()) kotlinx.coroutines.delay(120L)
                     // A timeout must be an ordinary failure, or runBurst would treat it as cancellation.
                     val shot = withTimeoutOrNull(SHOT_TIMEOUT_MS) { takeOne(useCase) }
                         ?: throw IOException("Shot timed out after $SHOT_TIMEOUT_MS ms")

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -16,13 +17,16 @@ import 'models/model_manager_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Store.p = await SharedPreferences.getInstance();
-  try {
-    // Starts persistent task restoration only; no model is downloaded automatically.
-    await OfflineModelManager.instance.initialize();
-  } catch (e) {
+  runApp(MaterialApp(
+    title: 'PoseSathi',
+    debugShowCheckedModeBanner: false,
+    theme: theme,
+    home: const Shell(),
+  ));
+  // Run optional model manager restoration after first frame so startup never blocks on a white screen.
+  unawaited(OfflineModelManager.instance.initialize().catchError((Object e) {
     debugPrint('Offline model manager unavailable: $e');
-  }
-  runApp(MaterialApp(title: 'PoseSathi', theme: theme, home: const Shell()));
+  }));
 }
 
 void open(BuildContext c, Widget w) => Navigator.push(c, MaterialPageRoute(builder: (_) => w));
@@ -62,6 +66,25 @@ class Home extends StatelessWidget {
     const Text('আজ কে ছবি তুলবে?', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
     card(context, 'অন্য কেউ তুলবে', false),
     card(context, 'আমি একা', true),
+    const SizedBox(height: 16),
+    Card(
+      color: surface,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: const [
+            Text('দ্রুত টিপস', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            SizedBox(height: 8),
+            Text('• বাইক বা লো-অ্যাঙ্গেল ছবির জন্য ক্যামেরা স্ক্রিনের বাইক আইকন চালু করুন।', style: TextStyle(color: muted)),
+            SizedBox(height: 4),
+            Text('• নিজের পছন্দের ছবি থেকে পোজ বানাতে লাইব্রেরি ট্যাবে যান।', style: TextStyle(color: muted)),
+            SizedBox(height: 4),
+            Text('• হাত-আঙুল ও ব্যাকগ্রাউন্ডের বাড়তি গাইডের জন্য সেটিংস থেকে অফলাইন মডেল নামিয়ে নিন।', style: TextStyle(color: muted)),
+          ],
+        ),
+      ),
+    ),
   ]);
 }
 
@@ -168,7 +191,7 @@ class _LibraryState extends State<Library> {
     }
     if (!mounted) return;
     setState(() => busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(msg)));
   }
 
   @override
@@ -254,6 +277,12 @@ class _SettingsState extends State<Settings> {
           await deletePoseImage(json);
         }
         await Store.p.remove('customPoses');
+        if (mounted) {
+          setState(() {});
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(behavior: SnackBarBehavior.floating, content: Text('সব পোজ মুছে ফেলা হয়েছে')),
+          );
+        }
       }
     }),
   ]);

@@ -36,6 +36,7 @@ import com.posesathi.pipeline.scanBackground
 import com.posesathi.pipeline.sharpness
 import com.posesathi.vision.PoseFrameResult
 import com.posesathi.vision.android.FaceBlinkChecker
+import com.posesathi.vision.android.HandPoseChecker
 import com.posesathi.vision.android.MediaPipePoseVisionEngine
 import com.posesathi.vision.core.VisionErrorCode
 import io.flutter.plugin.common.BinaryMessenger
@@ -63,6 +64,7 @@ class PoseEngineChannel(
     private val events = EventChannel(messenger, "posesathi/engine/stream")
     private val tilt = TiltSensor(app)
     private val faceChecker = FaceBlinkChecker(app)
+    private val handChecker = HandPoseChecker(app)
     private val vision = MediaPipePoseVisionEngine(app) { error ->
         Log.w(TAG, "${error.code}: ${error.message}", error.cause)
         if (error.code == VisionErrorCode.MODEL_UNAVAILABLE || error.code == VisionErrorCode.MODEL_INIT_FAILED) {
@@ -74,6 +76,7 @@ class PoseEngineChannel(
     private var poseId = 0
     private var front = false
     private var custom: List<List<Number>>? = null
+    private var customHeadArm: com.posesathi.coach.HeadArmMeta? = null
     private var strictness = 0.5f
     private var confidence = true
     /** A photo-only pose: advice but no score and no automatic capture. */
@@ -82,6 +85,7 @@ class PoseEngineChannel(
     private var autoCapture = true
     /** Waist-up shot: only the arms of the pose are matched. */
     private var half = false
+    private var lowAngle = false
     private val smiles = SmileDetector(app)
     private var sink: EventChannel.EventSink? = null
     private var burst: Deferred<List<String>>? = null
@@ -109,11 +113,19 @@ class PoseEngineChannel(
             "start" -> {
                 poseId = call.argument<Int>("poseId") ?: 0
                 custom = call.argument<List<List<Number>>>("limbs")
+                customHeadArm = (call.argument<Map<String, Any?>>("headArm"))?.let { m ->
+                    com.posesathi.coach.HeadArmMeta(
+                        headPitchRatio = (m["headPitchRatio"] as? Number)?.toFloat(),
+                        leftWristToHead = (m["leftWristToHead"] as? Number)?.toFloat(),
+                        rightWristToHead = (m["rightWristToHead"] as? Number)?.toFloat(),
+                    )
+                }
                 strictness = call.argument<Double>("strictness")?.toFloat() ?: 0.5f
                 confidence = call.argument<Boolean>("confidence") ?: true
                 guideOnly = call.argument<Boolean>("guideOnly") ?: false
                 autoCapture = call.argument<Boolean>("autoCapture") ?: true
                 half = call.argument<Boolean>("half") ?: false
+                lowAngle = call.argument<Boolean>("lowAngle") ?: false
                 // Each camera screen says which lens it starts on: front for a selfie, else back.
                 front = call.argument<String>("lens") == "front"
                 camera.switchLens(if (front) com.posesathi.camera.Lens.FRONT else com.posesathi.camera.Lens.BACK)
@@ -138,9 +150,9 @@ class PoseEngineChannel(
     /** The front preview is mirrored but analysed frames are not, so the target is flipped. */
     private fun newPipeline() {
         resetSession()
-        val whole = custom?.let(PoseCatalog::custom) ?: PoseCatalog.byId(poseId)
+        val whole = custom?.let { PoseCatalog.custom(it, customHeadArm) } ?: PoseCatalog.byId(poseId)
         val pose = if (half) whole.upperBody() else whole
-        pipeline = PosePipeline(if (front) pose.mirrored() else pose, strictness, confidence, selfie = front, guideOnly = guideOnly, autoCapture = autoCapture, halfBody = half)
+        pipeline = PosePipeline(if (front) pose.mirrored() else pose, strictness, confidence, selfie = front, guideOnly = guideOnly, autoCapture = autoCapture, halfBody = half, lowAngle = lowAngle)
     }
 
     private fun startVision() {
@@ -196,7 +208,7 @@ class PoseEngineChannel(
 
     private fun updateBackground(bitmap: Bitmap) {
         val now = SystemClock.uptimeMillis()
-        if (segmenting || segmenterFailed || now - segmentedAt < SEGMENT_EVERY_MS) return
+        if (!running || segmenting || segmenterFailed || now - segmentedAt < SEGMENT_EVERY_MS) return
         val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return
         segmenting = true
         segmentedAt = now
@@ -220,7 +232,7 @@ class PoseEngineChannel(
         burst = scope.async(Dispatchers.Main) {
             try {
                 val shots = camera.captureBurst(BURST)
-                val ranked = withContext(Dispatchers.Default) { rank(shots) }
+                val ranked = withContext(segmentThread.asCoroutineDispatcher()) { rank(shots) }
                 // Every shot had confidently-closed eyes: let the outer catch retake instead of saving one.
                 if (ranked.isEmpty()) throw EyesClosedException()
                 pipeline.burstDone()
@@ -312,32 +324,45 @@ class PoseEngineChannel(
 
     private fun measure(path: String): PhotoFacts {
         val nothing = PhotoFacts(0.0, null, null, null, null, null)
-        val image = decodeUpright(path)?.copy(Bitmap.Config.ARGB_8888, false) ?: return nothing
-        // Sharpness is compared between photos, so measure it at one size.
-        val width = 480
-        val height = maxOf(3, width * image.height / image.width)
-        val small = Bitmap.createScaledBitmap(image, width, height, true)
-        val pixels = IntArray(width * height)
-        small.getPixels(pixels, 0, width, 0, 0, width, height)
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            pixels[i] = ((p shr 16 and 255) * 299 + (p shr 8 and 255) * 587 + (p and 255) * 114) / 1000
+        val decoded = decodeUpright(path) ?: return nothing
+        val image = if (decoded.config == Bitmap.Config.ARGB_8888 && !decoded.isMutable) {
+            decoded
+        } else {
+            val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
+            decoded.recycle()
+            copy ?: return nothing
         }
-        // A missing model only leaves that measurement out.
-        val light = runCatching {
-            measureLight(image.width, image.height, image::getPixel, PhotoPose.detect(app, image))
-        }.getOrNull()
-        val background = runCatching {
-            segmenter.segment(image)?.let { mask ->
-                analyzeBackground(image.width, image.height, image::getPixel, mask.person, mask.width, mask.height)
+        var small: Bitmap? = null
+        try {
+            // Sharpness is compared between photos, so measure it at one size.
+            val width = 480
+            val height = maxOf(3, width * image.height / image.width)
+            small = Bitmap.createScaledBitmap(image, width, height, true)
+            val pixels = IntArray(width * height)
+            small.getPixels(pixels, 0, width, 0, 0, width, height)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                pixels[i] = ((p shr 16 and 255) * 299 + (p shr 8 and 255) * 587 + (p and 255) * 114) / 1000
             }
-        }.getOrNull()
-        return PhotoFacts(
-            sharpness(pixels, width, height),
-            runCatching { faceChecker.eyesClosed(image) }.getOrNull(),
-            runCatching { smiles.smile(image) }.getOrNull(),
-            light?.faceLuma, light?.backgroundLuma, background,
-        )
+            // A missing model only leaves that measurement out.
+            val light = runCatching {
+                measureLight(image.width, image.height, image::getPixel, PhotoPose.detect(app, image))
+            }.getOrNull()
+            val background = runCatching {
+                segmenter.segment(image)?.let { mask ->
+                    analyzeBackground(image.width, image.height, image::getPixel, mask.person, mask.width, mask.height)
+                }
+            }.getOrNull()
+            return PhotoFacts(
+                sharpness(pixels, width, height),
+                runCatching { faceChecker.eyesClosed(image) }.getOrNull(),
+                runCatching { smiles.smile(image) }.getOrNull(),
+                light?.faceLuma, light?.backgroundLuma, background,
+            )
+        } finally {
+            if (small != null && small !== image) small.recycle()
+            image.recycle()
+        }
     }
 
     /** Writes the outline of the person in a photo to [out] as a transparent PNG, to use as a frame. */
@@ -356,14 +381,26 @@ class PoseEngineChannel(
 
     private fun writeOutline(path: String, out: String): Boolean {
         val photo = decodeUpright(path) ?: return false
-        val argb = photo.copy(Bitmap.Config.ARGB_8888, false) ?: return false
-        val mask = segmenter.segment(argb) ?: return false
-        val width = 480
-        val height = width * argb.height / argb.width
-        val pixels = outlinePixels(mask.person, mask.width, mask.height, width, height) ?: return false
-        val line = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        File(out).outputStream().use { line.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return true
+        val argb = if (photo.config == Bitmap.Config.ARGB_8888 && !photo.isMutable) {
+            photo
+        } else {
+            val copy = photo.copy(Bitmap.Config.ARGB_8888, false)
+            photo.recycle()
+            copy ?: return false
+        }
+        var line: Bitmap? = null
+        try {
+            val mask = segmenter.segment(argb) ?: return false
+            val width = 480
+            val height = maxOf(1, width * argb.height / argb.width)
+            val pixels = outlinePixels(mask.person, mask.width, mask.height, width, height) ?: return false
+            line = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+            File(out).outputStream().use { line.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return true
+        } finally {
+            line?.recycle()
+            argb.recycle()
+        }
     }
 
     private fun decodeUpright(path: String): Bitmap? {
@@ -382,17 +419,31 @@ class PoseEngineChannel(
             else -> 0f
         }
         return if (degrees == 0f) raw
-        else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees) }, true)
+        else {
+            val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees) }, true)
+            if (rotated !== raw) raw.recycle()
+            rotated
+        }
     }
 
     private fun readPose(path: String): String? {
         val image = decodeUpright(path) ?: return null
-        val landmarks = PhotoPose.detect(app, image)
-        val aspect = image.width.toFloat() / image.height
-        val pose = PoseDefinition.fromLandmarks("custom", landmarks, aspect) ?: return null
-        val limbs = pose.limbs.joinToString(",") { "[${it.from},${it.to},${it.targetDeg}]" }
-        val points = landmarks.joinToString(",") { if (it.visibility < 0.5f) "null" else "[${it.x},${it.y}]" }
-        return """{"aspect":$aspect,"limbs":[$limbs],"points":[$points]}"""
+        try {
+            val landmarks = PhotoPose.detect(app, image)
+            val aspect = image.width.toFloat() / image.height
+            val pose = PoseDefinition.fromLandmarks("custom", landmarks, aspect) ?: return null
+            val limbs = pose.limbs.joinToString(",") { "[${it.from},${it.to},${it.targetDeg}]" }
+            val points = landmarks.joinToString(",") { if (it.visibility < 0.5f) "null" else "[${it.x},${it.y}]" }
+            val headArmJson = pose.headArm?.let { h ->
+                val p = h.headPitchRatio?.takeIf { it.isFinite() }?.toString() ?: "null"
+                val lw = h.leftWristToHead?.takeIf { it.isFinite() }?.toString() ?: "null"
+                val rw = h.rightWristToHead?.takeIf { it.isFinite() }?.toString() ?: "null"
+                """{"headPitchRatio":$p,"leftWristToHead":$lw,"rightWristToHead":$rw}"""
+            } ?: "null"
+            return """{"aspect":$aspect,"limbs":[$limbs],"points":[$points],"headArm":$headArmJson}"""
+        } finally {
+            image.recycle()
+        }
     }
 
     /** Copies one captured photo into the gallery. Only files from our capture folder are accepted. */
@@ -470,8 +521,9 @@ class PoseEngineChannel(
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
         stopVision()
-        faceChecker.close()
         segmentThread.execute {
+            faceChecker.close()
+            handChecker.close()
             segmenter.close()
             smiles.close()
         }
