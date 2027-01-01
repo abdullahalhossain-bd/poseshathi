@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'advisor.dart';
 import 'camera.dart';
+import 'pose_detail.dart';
 import 'core.dart';
 import 'suggest.dart';
 import 'viewer.dart';
@@ -88,35 +89,163 @@ class Home extends StatelessWidget {
   ]);
 }
 
-class Picker extends StatelessWidget {
+class Picker extends StatefulWidget {
   const Picker({super.key, this.selfie = false});
   final bool selfie;
   @override
-  Widget build(BuildContext context) => DefaultTabController(length: 5, child: Scaffold(
-    appBar: AppBar(title: const Text('পোজ বাছুন'),
-      actions: [
-        if (Store.flag('suggest', true)) TextButton(
-            onPressed: () => open(context, AdvisorScreen(selfie: selfie)),
-            child: const Text('✨ কোনটা মানাবে?')),
-      ],
-      bottom: TabBar(tabs: [for (final t in ['সব', 'আমার', ...tags]) Tab(text: t)])),
-    body: TabBarView(children: [
-      for (final t in ['সব', 'আমার', ...tags])
-        GridView.count(crossAxisCount: 3, childAspectRatio: 3 / 4, padding: const EdgeInsets.all(16),
-          children: [
-            // নিজের ছবি থেকে বানানো পোজগুলো সবার আগে।
-            for (final p in [
-              if (t == 'সব' || t == 'আমার') ...Store.list('customPoses').map(Pose.custom),
-              ...poses.where((p) => t == 'সব' || p.tag == t),
-            ])
-              Card(child: InkWell(
-                onTap: () => open(context, CameraScreen(p, selfie: selfie)),
-                child: Column(children: [
-                  Expanded(child: Padding(padding: const EdgeInsets.all(8), child: p.figure())),
-                  Text(p.name),
-                ]))),
+  State<Picker> createState() => _PickerState();
+}
+
+class _PickerState extends State<Picker> {
+  static const _tabs = ['সব', 'আমার', 'পছন্দ', ...tags];
+
+  Widget _poseCard(BuildContext context, Pose p, String favKey) {
+    final isFav = Store.list('favoritePoses').contains(favKey);
+    final isCustomPhoto = p.data?['image'] is String && File(p.data!['image'] as String).existsSync();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Material(
+        color: surface,
+        child: InkWell(
+          onTap: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => PoseDetailScreen(p, selfie: widget.selfie, storageKey: favKey)),
+            );
+            if (mounted) setState(() {});
+          },
+          child: Stack(fit: StackFit.expand, children: [
+            isCustomPhoto
+                ? Image.file(File(p.data!['image'] as String), fit: BoxFit.cover)
+                : Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF22252D), Color(0xFF14161B)],
+                      ),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 42),
+                    child: p.figure(),
+                  ),
+            const Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 68,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [Color(0xCC000000), Colors.transparent],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (isFav)
+              const Positioned(
+                top: 8,
+                right: 8,
+                child: CircleAvatar(
+                  radius: 13,
+                  backgroundColor: Color(0x99000000),
+                  child: Icon(Icons.bookmark, size: 15, color: accent),
+                ),
+              ),
+            Positioned(
+              left: 10,
+              right: 44,
+              bottom: 10,
+              child: Text(
+                p.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+              ),
+            ),
+            Positioned(
+              right: 6,
+              bottom: 6,
+              child: InkWell(
+                onTap: () => open(context, CameraScreen(p, selfie: widget.selfie)),
+                customBorder: const CircleBorder(),
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: accent.withOpacity(.92),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.camera_alt, size: 16, color: bg),
+                ),
+              ),
+            ),
           ]),
-    ])));
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customRaw = Store.list('customPoses');
+    final favs = Store.list('favoritePoses');
+    return DefaultTabController(
+      length: _tabs.length,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('পোজ বাছুন'),
+          actions: [
+            if (Store.flag('suggest', true))
+              TextButton(
+                onPressed: () => open(context, AdvisorScreen(selfie: widget.selfie)),
+                child: const Text('✨ কোনটা মানাবে?'),
+              ),
+          ],
+          bottom: TabBar(isScrollable: true, tabs: [for (final t in _tabs) Tab(text: t)]),
+        ),
+        body: TabBarView(children: [
+          for (final t in _tabs)
+            Builder(builder: (context) {
+              final items = <(Pose, String)>[
+                if (t == 'সব' || t == 'আমার' || t == 'পছন্দ')
+                  for (final raw in customRaw)
+                    if (t != 'পছন্দ' || favs.contains(raw)) (Pose.custom(raw), raw),
+                for (final p in poses)
+                  if (t == 'সব' || p.tag == t || (t == 'পছন্দ' && favs.contains('pose_${p.id}')))
+                    (p, 'pose_${p.id}'),
+              ];
+              if (items.isEmpty) {
+                return Center(
+                  child: Text(
+                    t == 'পছন্দ'
+                        ? 'এখনো কোনো পোজ সেভ করা হয়নি।
+যেকোনো পোজে ট্যাপ করে বুকমার্ক করুন।'
+                        : 'এই ক্যাটাগরিতে এখনো কোনো পোজ নেই।',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: muted),
+                  ),
+                );
+              }
+              return GridView.builder(
+                padding: const EdgeInsets.all(14),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  childAspectRatio: 0.72,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                ),
+                itemCount: items.length,
+                itemBuilder: (_, idx) => _poseCard(context, items[idx].$1, items[idx].$2),
+              );
+            }),
+        ]),
+      ),
+    );
+  }
 }
 
 class Library extends StatefulWidget {
@@ -205,7 +334,7 @@ class _LibraryState extends State<Library> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         for (var i = 0; i < mine.length; i++)
           SizedBox(width: 104, height: 200, child: Column(children: [
-            Expanded(child: InkWell(onTap: () => open(context, CameraScreen(Pose.custom(mine[i]))),
+            Expanded(child: InkWell(onTap: () => open(context, PoseDetailScreen(Pose.custom(mine[i]), storageKey: mine[i])),
                 child: Card(child: Pose.custom(mine[i]).figure()))),
             IconButton(tooltip: 'পোজ মুছুন', icon: const Icon(Icons.delete_outline), onPressed: () async {
               await deletePoseImage(mine[i]);
