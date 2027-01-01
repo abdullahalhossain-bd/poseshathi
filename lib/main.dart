@@ -222,8 +222,7 @@ class _PickerState extends State<Picker> {
                 return Center(
                   child: Text(
                     t == 'পছন্দ'
-                        ? 'এখনো কোনো পোজ সেভ করা হয়নি।
-যেকোনো পোজে ট্যাপ করে বুকমার্ক করুন।'
+                        ? 'এখনো কোনো পোজ সেভ করা হয়নি।\nযেকোনো পোজে ট্যাপ করে বুকমার্ক করুন।'
                         : 'এই ক্যাটাগরিতে এখনো কোনো পোজ নেই।',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: muted),
